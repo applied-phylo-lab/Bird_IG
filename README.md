@@ -127,6 +127,7 @@ plots/manuscript/      The six manuscript figure scripts
 tree_analyses/         Tree-distance analyses
 within_species_inversions/          Within-species comparison
 manhattan_plot_inversion_coverage/  Window summaries for the manhattan figure
+read_support/          HiFi read support for inversion calls (IGV-like figure)
 sex_check/             Self-contained ZW read-depth check
 daniel_bird_scripts/   Collaborator scripts (read-only)
 figures/v1/  figures/v2/            Rendered figures per dataset version
