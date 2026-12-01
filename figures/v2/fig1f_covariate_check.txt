@@ -1,0 +1,128 @@
+Figure 1F covariate check -- dataset v2
+tree  = /local/storage/kav67/clean_birds/vgp_birds_v2.nwk
+table = /local/storage/kav67/clean_birds/IGH_VGP_table_v2.tsv
+==============================================================================
+haplotypes after the figure_1c join: 127
+  with a contig length from refined_ig_loci/summary.csv: 127 (0 missing)
+  with an IGH_NumContigs from ig_chromosome_assignment.tsv: 127
+  IGH on a named chromosome: 61 of 127 haplotypes
+  IGH locus split over >1 contig: 9 haplotypes
+  locus_frac_main < 1 (locus not fully on the analysed contig): 9 haplotypes
+  gap (N) bases in the extracted locus: 23 of 127 haplotypes have any; max = 600 bp
+
+species on the tree with inversions + V genes + locus length: 123
+            ... and also every length/contiguity covariate: 123
+
+Predictor collinearity (n = 123)
+  num_inversions vs locus_length     Pearson r = +0.815   phylolm R2 = 0.668
+  num_inversions vs contig_length    Pearson r = +0.139   phylolm R2 = 0.020
+  num_inversions vs igh_num_contigs  Pearson r = +0.032   phylolm R2 = 0.000
+  num_inversions vs locus_frac_main  Pearson r = +0.010   phylolm R2 = 0.003
+  num_inversions vs igh_assigned     Pearson r = -0.113   phylolm R2 = 0.007
+  locus_length   vs contig_length    Pearson r = +0.265
+
+note: no haplotype was missing a contig length, so the covariate models
+      use the same 123 species as the published panel; M0s is omitted.
+
+Phylogenetic regressions (phylolm, Pagel's lambda, 500 bootstrap reps)
+------------------------------------------------------------------------------
+M0   published Fig 1F model, all species
+     NumV ~ num_inversions   (n = 123, lambda = 0.774, R2 = 0.645, AIC = 147.8)
+       num_inversions  beta = +0.515 +/- 0.035  p = 5.33e-29 ***   boot 95% CI [+0.440, +0.587]
+
+M1   + log IGH locus length
+     NumV ~ num_inversions + locus_length   (n = 123, lambda = 0.834, R2 = 0.750, AIC = 108.4)
+       num_inversions  beta = +0.230 +/- 0.050  p = 9.16e-06 ***   boot 95% CI [+0.139, +0.323]
+       locus_length    beta = +0.670 +/- 0.095  p = 1.3e-10 ***   boot 95% CI [+0.477, +0.862]
+
+M2   + log contig length
+     NumV ~ num_inversions + contig_length   (n = 123, lambda = 0.775, R2 = 0.645, AIC = 149.8)
+       num_inversions  beta = +0.514 +/- 0.035  p = 2.16e-28 ***   boot 95% CI [+0.447, +0.578]
+       contig_length   beta = +0.007 +/- 0.024  p = 0.776 ns   boot 95% CI [-0.043, +0.055]
+
+M3   + both lengths
+     NumV ~ num_inversions + locus_length + contig_length   (n = 123, lambda = 0.830, R2 = 0.752, AIC = 109.1)
+       num_inversions  beta = +0.225 +/- 0.050  p = 1.5e-05 ***   boot 95% CI [+0.129, +0.315]
+       locus_length    beta = +0.691 +/- 0.097  p = 9.67e-11 ***   boot 95% CI [+0.497, +0.872]
+       contig_length   beta = -0.022 +/- 0.020  p = 0.272 ns   boot 95% CI [-0.060, +0.014]
+
+M4   + contigs the IGH locus spans
+     NumV ~ num_inversions + igh_num_contigs   (n = 123, lambda = 0.770, R2 = 0.648, AIC = 148.8)
+       num_inversions  beta = +0.517 +/- 0.035  p = 5.67e-29 ***   boot 95% CI [+0.453, +0.579]
+       igh_num_contigs beta = +0.108 +/- 0.107  p = 0.314 ns   boot 95% CI [-0.097, +0.303]
+
+M5   + fraction of the locus on the analysed contig
+     NumV ~ num_inversions + locus_frac_main   (n = 123, lambda = 0.772, R2 = 0.650, AIC = 148.1)
+       num_inversions  beta = +0.519 +/- 0.035  p = 3.97e-29 ***   boot 95% CI [+0.452, +0.588]
+       locus_frac_main beta = -0.408 +/- 0.316  p = 0.199 ns   boot 95% CI [-1.038, +0.155]
+
+M6   + IGH on a named chromosome (0/1)
+     NumV ~ num_inversions + igh_assigned   (n = 123, lambda = 0.775, R2 = 0.649, AIC = 148.4)
+       num_inversions  beta = +0.517 +/- 0.035  p = 4.52e-29 ***   boot 95% CI [+0.455, +0.582]
+       igh_assigned    beta = +0.088 +/- 0.074  p = 0.235 ns   boot 95% CI [-0.048, +0.232]
+
+M7   + all three contiguity measures
+     NumV ~ num_inversions + igh_num_contigs + locus_frac_main + igh_assigned   (n = 123, lambda = 0.776, R2 = 0.659, AIC = 149.0)
+       num_inversions  beta = +0.525 +/- 0.035  p = 3.08e-29 ***   boot 95% CI [+0.463, +0.587]
+       igh_num_contigs beta = -0.130 +/- 0.286  p = 0.65 ns   boot 95% CI [-0.650, +0.441]
+       locus_frac_main beta = -0.932 +/- 0.851  p = 0.276 ns   boot 95% CI [-2.487, +0.720]
+       igh_assigned    beta = +0.128 +/- 0.077  p = 0.0996 ns   boot 95% CI [-0.032, +0.270]
+
+M8   + everything (length and contiguity)
+     NumV ~ num_inversions + locus_length + contig_length + igh_num_contigs +      locus_frac_main + igh_assigned   (n = 123, lambda = 0.827, R2 = 0.759, AIC = 111.3)
+       num_inversions  beta = +0.248 +/- 0.051  p = 4.24e-06 ***   boot 95% CI [+0.153, +0.352]
+       locus_length    beta = +0.668 +/- 0.098  p = 4.06e-10 ***   boot 95% CI [+0.490, +0.848]
+       contig_length   beta = -0.045 +/- 0.025  p = 0.0722 ns   boot 95% CI [-0.089, +0.001]
+       igh_num_contigs beta = -0.089 +/- 0.238  p = 0.71 ns   boot 95% CI [-0.483, +0.340]
+       locus_frac_main beta = -0.682 +/- 0.716  p = 0.342 ns   boot 95% CI [-1.967, +0.525]
+       igh_assigned    beta = +0.125 +/- 0.080  p = 0.12 ns   boot 95% CI [-0.022, +0.285]
+
+Does beta stay positive?
+  M0 (published): beta = +0.515
+  M1   beta = +0.230 (45% of M0), p = 9.16e-06, CI excludes 0
+  M2   beta = +0.514 (100% of M0), p = 2.16e-28, CI excludes 0
+  M3   beta = +0.225 (44% of M0), p = 1.5e-05, CI excludes 0
+  M4   beta = +0.517 (100% of M0), p = 5.67e-29, CI excludes 0
+  M5   beta = +0.519 (101% of M0), p = 3.97e-29, CI excludes 0
+  M6   beta = +0.517 (100% of M0), p = 4.52e-29, CI excludes 0
+  M7   beta = +0.525 (102% of M0), p = 3.08e-29, CI excludes 0
+  M8   beta = +0.248 (48% of M0), p = 4.24e-06, CI excludes 0
+  -> beta stays positive and significantly different from zero in every covariate model.
+
+Phylogenetic signal in log inversion count alone (n = 123)
+------------------------------------------------------------------------------
+  Pagel's lambda = 0.494   (LR test vs lambda = 0: p = 0.0129)
+  Blomberg's K   = 0.080   (999-permutation test: p = 0.014)
+
+How much of the variance in log inversion count does the phylogeny explain?
+------------------------------------------------------------------------------
+  (a) leave-one-out prediction from the tree alone:
+        out-of-sample R2 = 0.100  (lambda = 0.49 covariance)
+        out-of-sample R2 = -0.007  (Brownian covariance, lambda = 1)
+  (b) intercept-only model comparison (AIC, lower is better):
+        white   AIC =   385.68   dAIC =   +6.19
+        lambda  AIC =   379.49   dAIC =   +0.00
+        BM      AIC =   558.30   dAIC = +178.81
+        OU      AIC =   397.53   dAIC =  +18.04
+        best = lambda
+  (c) variance between taxonomic orders (16 orders, 123 species):
+        R2 = 0.115  (adjusted R2 = -0.009, p = 0.535)
+  (d) ceiling from within-species replication:
+        all species                    104 species: within = 58% of total variance
+        excl. population-sampled       100 species: within = 53% of total variance
+        pri/alt pairs only (n_hap=2)    96 species: within = 51% of total variance
+        -> at most ~42% of the variance in log inversion count is
+           between-species signal of any kind, phylogenetic or not. The rest
+           separates haplotypes of the SAME species (often the primary and
+           alternate assembly of one individual).
+
+One sentence for the manuscript:
+  Log inversion count carries moderate but significant phylogenetic signal (Pagel's lambda =
+  0.49, P = 0.0129; Blomberg's K = 0.08, P = 0.014; n = 123 species), with K well below the Brownian expectation of 1, so close relatives are less alike than drift alone would predict.
+
+  (The two statistics agree that signal is present but far from Brownian:
+   related species share part of their inversion load, while the rest turns
+   over fast enough that a phylogenetic correction is necessary -- which is
+   why Fig 1F is fitted with phylolm, where residual lambda = 0.77.)
+
+wrote /home/kav67/Bird_IG/figures/v2/fig1f_covariate_check_models.tsv

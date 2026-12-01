@@ -26,6 +26,11 @@
 #               read covers it end to end
 #   V genes     ticks, plus strand up and minus strand down
 #
+# CloseRead's own QC panels are NOT here: they are drawn by
+# read_support/plot_closeread_combined.py, which reproduces them exactly from
+# CloseRead's output. This script keeps the single-locus views, the dot plot and
+# the length scatter.
+#
 # Sourced interactively in RStudio; figures land in figures/read_support/.
 
 library(data.table)

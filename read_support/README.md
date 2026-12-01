@@ -12,7 +12,8 @@ assembly artefact; IGL has no inverted self-alignments at all.
 | Script | What it does |
 | --- | --- |
 | `extract_read_support.py` | Builds the per-locus tracks (reads, coverage, inversions, dot-plot segments, V genes, summary) from a read-to-assembly BAM plus the existing self-alignment and gene BED |
-| `plot_read_support.R` | Draws the IGV-like figure from those tracks, the self-alignment dot plot over the reads, and a read-support-vs-inversion-length scatter |
+| `plot_read_support.R` | Draws the single-locus IGV-like figures, the self-alignment dot plot over the reads, and a read-support-vs-inversion-length scatter |
+| `plot_closeread_combined.py` | Draws CloseRead's QC panels and the read-support panels as one figure, one column per haplotype × locus |
 
 ## Inputs
 
@@ -51,6 +52,53 @@ Same rule as `inversions/summarize_inversions.py`: a self-alignment hit with
   and what the figure's inversion track shows.
 - `kind = pair` — two arms elsewhere in the locus, opposite orientation. Shown
   only when `SHOW_PAIRS` is on in the R script.
+
+## The combined figure
+
+`closeread_combined_{sample}.svg`, from `plot_closeread_combined.py`, is the
+main output: one column per haplotype × locus (IGH primary, IGL primary, IGL
+alternate), nine rows on a shared x axis.
+
+| row | source |
+| --- | --- |
+| Coverage | CloseRead `readcoverage.all` — depth in the MAPQ 60 / 1-59 / 0 bands |
+| strip + % mismatch | CloseRead `basecoverage.PerCorrect` — per-kb poorly-supported fraction over the per-position mismatch fill |
+| MapQ, Mismatch rate, Indels (>2), Soft clipped | the position-wise panels of CloseRead `summary.allreads`, one point per read |
+| reads | the read tiling, packed as IGV does |
+| inversions | coloured by how each one is supported |
+| V genes | ticks, plus strand up and minus strand down |
+
+The CloseRead rows read CloseRead's own output files and are drawn with its
+colours, fill steps and alphas copied from
+`closeread/scripts/CloseRead_plot.py`. Constants taken from there are marked
+`CR` in the script; do not tidy them. **That script is matplotlib rather than R
+like the rest of the repo's figures** — redrawing another tool's panels in a
+different plotting library would drift away from them, which is the one thing
+this figure must not do.
+
+Checked against CloseRead's own `coverage()` and `calculate_bin_counts()` for
+all three columns: the MAPQ 60, 1-59 and 0 arrays are identical element for
+element, and the heatmap bins match to floating point.
+
+Two CloseRead panels are not here — its MAPQ histogram and its locus-length bar.
+Neither is a function of genomic position, so neither can share the x axis.
+`hard_clipping` is left out too: the pipeline aligns a primary-only BAM, so it
+is zero everywhere. `mismatch_rate` is kept for fidelity although CloseRead
+writes it rounded to 0 for every read here.
+
+### Two things to know when reading it
+
+**The x range is CloseRead's locus, not the refined one.** CloseRead's pileup
+covers 11787–77907 on `ptg000161l` (66.1 kb); the refined locus used everywhere
+else in this folder is 1787–87907 (86.1 kb). 106 of the 113 IGH inversions sit
+entirely inside CloseRead's range; 5 start up to 112 bp before it and 2 end past
+it, so those 7 are drawn clipped.
+
+**The strip is laid out as CloseRead lays it out.** CloseRead draws it with
+`sns.heatmap`, which spreads the bins as equal cells across the axis with no
+reference to genomic position. That is reproduced rather than corrected, so the
+strip matches cell for cell. Every bin is present in this dataset, so the two
+differ only in the partial bins at each end — under one bin width.
 
 ## The dot plot
 
@@ -105,10 +153,15 @@ conda activate snakemake
 ```
 
 ```bash
-BAM=/local/storage/kav67/RedwingedBlackbird_new/closeread/aligned_bam/bAgePho2/bAgePho2_merged_sorted_primary.bam
+CR=/local/storage/kav67/RedwingedBlackbird_new/closeread
+BAM=$CR/aligned_bam/bAgePho2/bAgePho2_merged_sorted_primary.bam
+REF=$CR/assemblies/bAgePho2.merged.fasta
 for spec in "bAgePho2_pri IGH" "bAgePho2_pri IGL" "bAgePho2_alt IGL"; do
   set -- $spec
-  python read_support/extract_read_support.py       -i /local/storage/kav67/clean_birds       --order Songbirds --species RedWinged_Blackbird       --haplotype "$1" --locus "$2" --bam "$BAM" --max-reads 120
+  python read_support/extract_read_support.py \
+      -i /local/storage/kav67/clean_birds \
+      --order Songbirds --species RedWinged_Blackbird \
+      --haplotype "$1" --locus "$2" --bam "$BAM" --ref "$REF" --max-reads 120
 done
 ```
 
@@ -120,6 +173,9 @@ bAgePho2_pri_IGH_reads.tsv       bAgePho2_pri_IGH_inversions.tsv
 bAgePho2_pri_IGH_coverage.tsv    bAgePho2_pri_IGH_alignment.tsv
 bAgePho2_pri_IGH_genes.tsv       bAgePho2_pri_IGH_summary.tsv
 ```
+
+`--ref` is the assembly FASTA the BAM was aligned to; without it the per-base
+mismatch track is skipped and the combined figure will not build.
 
 `--max-reads 120` thins the reads *track* so a deep locus still fits on a page;
 coverage, chain depth and all support counts use every read. Drop it to keep all
@@ -144,8 +200,11 @@ run with, they do not change the numbers.
 Figures land in `figures/read_support/` in the repo:
 
 ```
-read_support_bAgePho2_pri_IGH.svg        the IGV-style view: depth + chain,
-                                         reads, inversions, V genes
+closeread_combined_bAgePho2.svg          the main figure: CloseRead's QC
+                                         panels over the read tiling and the
+                                         inversions, IGH + IGL pri + IGL alt
+read_support_bAgePho2_pri_IGH.svg        single-locus view, keeps the plain
+                                         depth track and the chain line
 read_support_bAgePho2_pri_IGL.svg
 read_support_bAgePho2_alt_IGL.svg
 read_support_bAgePho2_pri_IGH_IGL.svg    IGH and IGL side by side
@@ -157,6 +216,32 @@ read_support_vs_inversion_length.svg     spanning and chain depth vs length
 
 PNGs are written alongside at 150 dpi for quick viewing. To put the figures with
 the data instead of in the repo, change `FIG_DIR` near the top of the R script.
+
+### 3. The combined figure (conda env `snakemake`)
+
+```bash
+conda activate snakemake
+```
+
+```bash
+python read_support/plot_closeread_combined.py \
+    --closeread /local/storage/kav67/RedwingedBlackbird_new/closeread \
+    --sample bAgePho2 \
+    -i /local/storage/kav67/clean_birds \
+    --order Songbirds --species RedWinged_Blackbird \
+    --column bAgePho2_pri:IGH \
+    --column bAgePho2_pri:IGL \
+    --column bAgePho2_alt:IGL \
+    -o figures/read_support/closeread_combined_bAgePho2
+```
+
+Writes `closeread_combined_bAgePho2.svg` and `.png`. Needs step 1 to have run
+for every `--column`, and needs the CloseRead run directory, since the QC rows
+come from its `errorStats/` and `errorPlots/` output.
+
+Columns are lettered A, B, C ... in the order given, so above A is IGH, B is
+IGL on the primary haplotype and C is IGL on the alternate. `--panel-labels`
+sets the letters, and an empty string drops them.
 
 ### Another bird
 

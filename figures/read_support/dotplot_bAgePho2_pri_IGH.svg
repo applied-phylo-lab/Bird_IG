@@ -1901,15 +1901,15 @@
 <line x1='310.60' y1='614.19' x2='370.80' y2='614.19' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
 <line x1='313.65' y1='619.95' x2='373.36' y2='619.95' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
 <line x1='322.05' y1='562.36' x2='400.86' y2='562.36' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
-<line x1='325.50' y1='539.33' x2='390.83' y2='539.33' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
+<line x1='325.50' y1='539.33' x2='398.49' y2='539.33' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
 <line x1='325.50' y1='625.71' x2='415.59' y2='625.71' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
-<line x1='325.50' y1='637.23' x2='358.09' y2='637.23' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
-<line x1='325.50' y1='642.99' x2='360.99' y2='642.99' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
-<line x1='325.50' y1='648.75' x2='360.99' y2='648.75' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
-<line x1='325.50' y1='654.50' x2='355.74' y2='654.50' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
-<line x1='325.50' y1='660.26' x2='390.04' y2='660.26' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
-<line x1='325.50' y1='677.54' x2='398.49' y2='677.54' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
-<line x1='325.50' y1='689.06' x2='391.35' y2='689.06' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
+<line x1='325.50' y1='637.23' x2='386.05' y2='637.23' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
+<line x1='325.50' y1='642.99' x2='358.64' y2='642.99' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
+<line x1='325.50' y1='648.75' x2='390.83' y2='648.75' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
+<line x1='325.50' y1='654.50' x2='391.35' y2='654.50' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
+<line x1='325.50' y1='660.26' x2='360.99' y2='660.26' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
+<line x1='325.50' y1='677.54' x2='399.71' y2='677.54' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
+<line x1='325.50' y1='689.06' x2='360.99' y2='689.06' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
 <line x1='327.05' y1='694.82' x2='364.36' y2='694.82' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
 <line x1='332.33' y1='527.81' x2='366.81' y2='527.81' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
 <line x1='338.56' y1='545.09' x2='406.95' y2='545.09' style='stroke-width: 2.35; stroke: #8C8C8C; stroke-linecap: butt;' />
@@ -1936,7 +1936,7 @@
 <text x='329.90' y='703.64' text-anchor='middle' style='font-size: 8.00px; font-family: "Liberation Sans";' textLength='8.91px' lengthAdjust='spacingAndGlyphs'>75</text>
 <text x='223.47' y='711.60' text-anchor='middle' style='font-size: 9.00px; font-family: "Liberation Sans";' textLength='100.50px' lengthAdjust='spacingAndGlyphs'>position in IGH locus (kb)</text>
 <text transform='translate(18.34,608.43) rotate(-90)' text-anchor='middle' style='font-size: 10.00px; font-family: "Liberation Sans";' textLength='25.02px' lengthAdjust='spacingAndGlyphs'>reads</text>
-<text x='36.29' y='515.41' style='font-size: 8.00px;fill: #4D4D4D; font-family: "Liberation Sans";' textLength='227.38px' lengthAdjust='spacingAndGlyphs'>120 reads, median 17.6 kb aligned; 1 below MAPQ 20, in amber</text>
+<text x='36.29' y='515.41' style='font-size: 8.00px;fill: #4D4D4D; font-family: "Liberation Sans";' textLength='227.38px' lengthAdjust='spacingAndGlyphs'>120 reads, median 17.8 kb aligned; 1 below MAPQ 20, in amber</text>
 </g>
 </g>
 </svg>

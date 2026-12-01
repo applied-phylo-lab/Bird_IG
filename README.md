@@ -66,6 +66,15 @@ window, giving `palindromes.tsv`.
 A haplotype's locus is sometimes split across contigs, so **one haplotype can
 have several rows**. Aggregate accordingly.
 
+> **Caution on NumV.** Only 45.9% of the IGH V calls in `gene_list.csv` (79.1%
+> for IGL) contain a Pfam immunoglobulin domain in any reading frame; the rest
+> are a coherent non-Ig sequence family that `Productive` — an ORF check — does
+> not exclude. Per haplotype the real fraction ranges 0.11–1.00, and larger loci
+> are more contaminated, so the error is systematic. See
+> [tree_analyses/README.md](tree_analyses/README.md) for the evidence and
+> `population_v_tree.py`'s `--min-ig-bits` for the filter. The phylolm fits
+> below still use the unverified counts.
+
 `d_genes` is kept but off by default: the upstream `IGHD.csv` files became a
 threshold-swept candidate list, so the counts aren't meaningful until a calling
 threshold is agreed. The old output is in `{INPUT_DIR}/old_unused/`.
@@ -98,20 +107,42 @@ The six manuscript scripts are in `plots/manuscript/` — see the README there f
 what each one saves and the switches it reads. Everything else in `plots/` is
 exploratory and meant to be sourced in RStudio.
 
-Figures exist in two versions, with the second version having added birds after using a better database:
+Figures exist in two versions. **Both prune the same source tree** —
+`/local/storage/kav67/roadies_v1.1.4.nwk` (ROADIES v1.1.4, 568 tips, accession
+labels resolved to scientific names via `VGP_phase1_copy062025.tsv`). v2 is not a
+newer tree: it is the same tree pruned again, later, against a `summary_features.csv`
+that by then held more haplotypes, so 15 more tips survived the prune. Topology and
+branch lengths are identical on all 122 tips the two share.
 
 | | tree | table | species in phylolm |
 |---|---|---|---|
-| **v1** (manuscript) | `vgp_birds.nwk` — 122 tips | `IGH_VGP_table.tsv` — 128 rows | 116 |
-| **v2** (updated) | `vgp_birds_v2.nwk` — 137 tips | `IGH_VGP_table_v2.tsv` — 127 rows | 123 |
+| **v1** (submitted) | `vgp_birds.nwk` — 122 tips | `IGH_VGP_table.tsv` — 128 rows | 116 |
+| **v2** (revision) | `vgp_birds_v2.nwk` — 137 tips | `IGH_VGP_table_v2.tsv` — 127 rows | 123 |
 
-v1: Reference copies and the full explanation are in
-`{INPUT_DIR}/frozen_v1_manuscript/`. 
+**v2 is what the revision uses** — `DATASET <- "v2"` is set in `plots/_dataset.R`
+and `figures/v2/` holds a complete rendered set. v1 is kept for reference and
+still reproduces; switch back by editing that one line.
+
+v1: reference copies and the full explanation are in
+`{INPUT_DIR}/frozen_v1_manuscript/`.
 v2 is a strict superset and is what `data_prep/build_vgp_tables.R` produces. The effect on the headline fit is small
 (β 0.511 → 0.515, R² 0.641 → 0.645).
 
-Switch with `DATASET <- "v1"` / `"v2"` at the top of `plots/_dataset.R`; output
-lands in `figures/v1/` or `figures/v2/`.
+Why 116 and not 122: a species needs both a tree tip and a table row carrying
+inversion data. Six v1 tips had no inversion data (*Ammospiza nelsoni, Apus apus,
+Colius striatus, Coturnix chinensis, Melospiza georgiana, Zonotrichia albicollis*),
+so 122 − 6 = 116. Separately, 11 species *had* data but no v1 tip, because the v1
+tree was pruned 2026-02-26, two months before the v1 table was built — v2 recovers
+7 of them. The 4 jays (*Aphelocoma coerulescens/insularis/woodhouseii,
+Cyanocorax yucatanicus*) have data but no tip in either tree.
+
+Not every script follows the switch. These hardcode the v1 tree and table, so
+they stay on v1 until edited — the first three run `phylolm`:
+`plots/phylolm_tree.R`, `plots/contig_length_vs_inversions.R`,
+`plots/supp_inversions_vgenes.R`, `plots/d_inversion_analysis.R`,
+`plots/overview_features_plots.R`, `plots/inversion_stats_overview.R`,
+`paralogs/paralog_fraction_plot.R` (which also still reads the retired
+`Bird_data/` directory).
 
 ---
 
@@ -124,10 +155,11 @@ alignment/  inversions/  paralogs/  dotplots/   Pipeline scripts, by stage
 annotation_tables/     Publication-facing tables
 plots/                 Exploratory R figures
 plots/manuscript/      The six manuscript figure scripts
-tree_analyses/         Tree-distance analyses
+tree_analyses/         Gene trees: distances, and the pooled population V tree
 within_species_inversions/          Within-species comparison
 manhattan_plot_inversion_coverage/  Window summaries for the manhattan figure
 read_support/          HiFi read support for inversion calls (IGV-like figure)
+repeat_alignment/      Inverted repeat arms aligned base by base, with their V genes
 sex_check/             Self-contained ZW read-depth check
 daniel_bird_scripts/   Collaborator scripts (read-only)
 figures/v1/  figures/v2/            Rendered figures per dataset version

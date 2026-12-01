@@ -41,7 +41,8 @@ ambiguously in a repetitive locus is no evidence for the structure under it.
 
 Outputs (TSV, into --outdir, prefixed {Haplotype}_{Locus}_):
   reads.tsv        one row per read: placement, strand, MAPQ, packing row
-  coverage.tsv     binned read depth, plain and anchored
+  coverage.tsv     binned read depth: plain, anchored, split by MAPQ, and
+                   per-base mismatch rate (the last needs --ref)
   inversions.tsv   one row per inversion/pair, with its spanning-read count
   alignment.tsv    every self-alignment hit, for the dot plot
   genes.tsv        V gene positions and strands
@@ -198,6 +199,92 @@ def coverage(bam, contig, start, end, bin_size, samtools='samtools'):
                  depth=sums[b] / counts[b])
             for b in sorted(sums)]
     return pd.DataFrame(rows)
+
+
+def mapq_strata(reads, win_start, win_end, bin_size):
+    """Read depth split into the MAPQ bands CloseRead uses: 60, 1-59, and 0.
+
+    Minimap2 gives 60 only when the best alignment clearly beats the next one,
+    so in a repetitive locus the 1-59 and 0 bands are where a read could have
+    come from somewhere else, and they are what makes coverage there worth less
+    than its number suggests.
+    """
+    bands = {'mapq60': lambda q: q >= 60,
+             'mapq1_59': lambda q: 1 <= q < 60,
+             'mapq0': lambda q: q == 0}
+    n = win_end - win_start + 1
+    out = {}
+    for name, test in bands.items():
+        diff = np.zeros(n + 1, dtype=np.int32)
+        for st, en, q in zip(reads['start'], reads['end'], reads['mapq']):
+            if not test(q):
+                continue
+            lo, hi = max(st, win_start), min(en, win_end)
+            if hi < lo:
+                continue
+            diff[lo - win_start] += 1
+            diff[hi - win_start + 1] -= 1
+        out[name] = np.cumsum(diff[:-1])
+    return out
+
+
+INDEL_RE = re.compile(r'[+-](\d+)')
+
+
+def parse_pileup_bases(col):
+    """Matches, mismatches and deletion placeholders in an mpileup base column.
+
+    The format needs real parsing: '^' is followed by a mapping-quality
+    character that must not be read as a base, and an indel is written as
+    +<n><seq> / -<n><seq>, so its sequence has to be skipped by length.
+    """
+    i = n_match = n_mis = n_del = 0
+    n = len(col)
+    while i < n:
+        c = col[i]
+        if c == '^':                      # read start, then its MAPQ char
+            i += 2
+        elif c == '$':
+            i += 1
+        elif c in '+-':
+            g = INDEL_RE.match(col, i)
+            i = g.end() + int(g.group(1))
+        elif c in '.,':
+            n_match += 1
+            i += 1
+        elif c == '*':
+            n_del += 1
+            i += 1
+        elif c in 'ACGTNacgtn':
+            n_mis += 1
+            i += 1
+        else:
+            i += 1
+    return n_match, n_mis, n_del
+
+
+def mismatch_profile(bam, ref, contig, start, end, samtools='samtools'):
+    """Per-base percent of piled-up reads disagreeing with the assembly.
+
+    Reproduces CloseRead's {LOCUS}.base.exactmismatch.csv exactly; verified
+    position by position against its output for this locus.
+    """
+    region = f'{contig}:{start}-{end}'
+    proc = subprocess.run(
+        [samtools, 'mpileup', '-aa', '-B', '-Q', '0', '-d', '0',
+         '-f', ref, '-r', region, bam],
+        capture_output=True, text=True)
+    if proc.returncode != 0:
+        sys.exit(f"samtools mpileup failed on {region}:\n{proc.stderr.strip()}")
+    pos, pct = [], []
+    for line in proc.stdout.splitlines():
+        f = line.split('\t')
+        col = f[4] if len(f) > 4 else ''
+        m, mis, dele = parse_pileup_bases(col)
+        tot = m + mis + dele
+        pos.append(int(f[1]))
+        pct.append(100.0 * (mis + dele) / tot if tot else 0.0)
+    return np.array(pos), np.array(pct)
 
 
 def pack_rows(intervals, gap):
@@ -481,6 +568,9 @@ def main():
                         "and spanning counts always use every read")
     p.add_argument('--seed', type=int, default=0,
                    help="Seed for --max-reads thinning, so the figure is stable")
+    p.add_argument('--ref', default=None,
+                   help="Assembly FASTA the BAM was aligned to. Needed for the "
+                        "per-base mismatch track; skipped if not given")
     p.add_argument('--samtools', default='samtools')
     args = p.parse_args()
 
@@ -518,6 +608,33 @@ def main():
                    min(e, win_end) - win_start + 1].mean())
         for s, e in zip(cov['start'], cov['end'])]
     cov['anchor'] = args.anchor
+
+    # CloseRead-style tracks: depth split by MAPQ band, and per-base mismatch
+    strata = mapq_strata(all_reads, win_start, win_end, args.cov_bin)
+    for name, band in strata.items():
+        cov[f'depth_{name}'] = [
+            float(band[max(st, win_start) - win_start:
+                       min(en, win_end) - win_start + 1].mean())
+            for st, en in zip(cov['start'], cov['end'])]
+
+    if args.ref:
+        mpos, mpct = mismatch_profile(args.bam, args.ref, contig,
+                                      win_start, win_end, args.samtools)
+        idx = {p_: i for i, p_ in enumerate(mpos)}
+        means, maxes = [], []
+        for st, en in zip(cov['start'], cov['end']):
+            lo, hi = idx.get(st), idx.get(en)
+            if lo is None or hi is None:
+                means.append(float('nan')); maxes.append(float('nan')); continue
+            seg = mpct[lo:hi + 1]
+            means.append(float(seg.mean())); maxes.append(float(seg.max()))
+        cov['pct_mismatch'] = means
+        cov['pct_mismatch_max'] = maxes
+        inside = (mpos >= start_pos) & (mpos <= end_pos)
+        print(f"  mismatch rate over the locus: mean {mpct[inside].mean():.2f}%, "
+              f"{int((mpct[inside] > 20).sum())} bases above 20%")
+    else:
+        print("  no --ref given, skipping the mismatch track")
     print(f"  anchored depth (>= {args.anchor} bp either side) over the locus: "
           f"min {int(prof[start_pos - win_start:end_pos - win_start].min())}, "
           f"median {int(np.median(prof[start_pos - win_start:end_pos - win_start]))}")
