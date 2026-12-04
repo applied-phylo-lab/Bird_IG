@@ -54,7 +54,10 @@ GOLDENEYE_WINDOWS <- file.path(
 # than the GenBank accessions (OZ*) the window summaries use -- the assembly
 # report carries both, so the join goes through it.
 GOLDENEYE_HP     <- "/local/storage/kav67/goldeneye/bBucCla1.pri.hp10kb.bed"
-GE_WINDOW        <- 83825   # the window size the goldeneye summary was built at
+GOLDENEYE_BED    <- file.path(
+  INPUT_DIR, "Waterfowl/Common_Goldeneye/bBucCla1_pri/self_align_contigs",
+  "all_inversions.bed")
+GE_WINDOW        <- 83825   # the IGH locus length, the goldeneye window
 
 if (!file.exists(ZEBRAFINCH_WINDOWS)) {
   stop("Zebra finch windows not found: ", ZEBRAFINCH_WINDOWS)
@@ -250,12 +253,13 @@ build_x_ticks <- function(cl, min_label_frac) {
 # merged into a range label. Raise it to merge more, set it to 0 to label
 # every chromosome separately.
 # highlight_chrom: name one chromosome (as the report labels it, e.g. "33") to
-#   draw it in black while the alternating bands lighten, so it reads as emphasis
-#   without introducing a hue. Default NULL leaves the existing panels untouched.
+#   force it to the dark band, so it is never the grey one. Default NULL leaves
+#   the normal alternation alone.
 # colour_by: a column of `df` to colour points by on a continuous scale instead
 #   of the alternating bands (used for the homopolymer panel).
 manhattan_alt <- function(df, report, yvar, ylab, min_label_frac = 0.019,
-                          highlight_chrom = NULL, colour_by = NULL) {
+                          highlight_chrom = NULL, colour_by = NULL,
+                          point_size = 0.9) {
   lay <- add_chrom_coords(df, report)
   d   <- lay$data
   ticks <- build_x_ticks(lay$chrom_layout, min_label_frac)
@@ -267,10 +271,11 @@ manhattan_alt <- function(df, report, yvar, ylab, min_label_frac = 0.019,
     mutate(label = ifelse(label == "Unplaced",
                           paste0(strrep(" ", 2 * nchar(label)), label), label))
 
-  # band colours; a highlighted chromosome goes black and the rest step back
-  band_pal <- c("0" = "grey25", "1" = "grey65")
+  # Alternating black and grey. A highlighted chromosome is forced to black
+  # wherever its band would otherwise have come out grey, so it never lands in
+  # the lighter of the two; the other chromosomes keep the normal alternation.
+  band_pal <- c("0" = "black", "1" = "grey65", "hl" = "black")
   if (!is.null(highlight_chrom)) {
-    band_pal <- c("0" = "grey55", "1" = "grey78", "hl" = "black")
     d <- d %>% mutate(band = ifelse(chrom == highlight_chrom, "hl",
                                     as.character(band)))
   }
@@ -278,7 +283,7 @@ manhattan_alt <- function(df, report, yvar, ylab, min_label_frac = 0.019,
   p <- if (is.null(colour_by)) {
     ggplot(d, aes(x = global_center, y = .data[[yvar]],
                   color = factor(band))) +
-      geom_point(size = 0.9) +
+      geom_point(size = point_size) +
       scale_color_manual(values = band_pal)
   } else {
     # Sequential, perceptually uniform, monotonic in lightness so it survives
@@ -294,11 +299,16 @@ manhattan_alt <- function(df, report, yvar, ylab, min_label_frac = 0.019,
     ggplot(d %>% arrange(.data[[colour_by]]),
            aes(x = global_center, y = .data[[yvar]],
                color = .data[[colour_by]])) +
-      geom_point(size = 0.9) +
+      geom_point(size = point_size) +
       scale_color_viridis_c(option = "mako", direction = -1,
                             begin = 0.1, end = 0.95,
                             limits = unname(lims), oob = scales::squish,
-                            name = "Homopolymer\nfraction")
+                            name = "Homopolymer\nfraction",
+                            # raster = FALSE or cairo writes the bar as an
+                            # embedded bitmap through <image>/<mask>, which is
+                            # the one genuinely non-vector thing in these SVGs
+                            # and shows as a checkerboard in some viewers
+                            guide = guide_colourbar(raster = FALSE))
   }
 
   p +
@@ -399,6 +409,19 @@ mark_locus <- function(p, x, label) {
              vjust = 1.4, hjust = -0.2, size = 4)
 }
 
+# Write a locus name beside its own point instead of ruling a line across the
+# panel. Picks the window overlapping the locus with the highest value, so the
+# label lands on the peak rather than on the locus midpoint.
+label_locus_point <- function(p, df, report, contig, start, end, yvar, label,
+                              hjust = -0.35, vjust = 0.35) {
+  lay <- add_chrom_coords(df, report)
+  pt <- lay$data %>%
+    filter(chr == contig, window_end > start, window_start < end) %>%
+    slice_max(.data[[yvar]], n = 1, with_ties = FALSE)
+  p + annotate("text", x = pt$global_center, y = pt[[yvar]],
+               label = label, hjust = hjust, vjust = vjust, size = 4)
+}
+
 p_counts_hs_marked <- p_counts_hs %>%
   mark_locus(igh_x_hs, "IGH") %>%
   mark_locus(igl_x_hs, "IGL")
@@ -407,158 +430,316 @@ p_counts_hs_marked
 save_fig("manhattan_inversions_bPasDom1.svg",        p_counts_hs)
 save_fig("manhattan_covered_fraction_bPasDom1.svg",  p_frac_hs)
 save_fig("manhattan_inversions_bPasDom1_marked.svg", p_counts_hs_marked)
-
 # === COMMON GOLDENEYE (bBucCla1_pri, GCA_964059595.1) ===
 # A second panel in a different order (Anseriformes), to show the house sparrow
-# result is not a songbird peculiarity. Windows built with:
-#   sliding_window2.py --bed .../all_inversions.bed -w 83825
-# 83,825 bp is this species' own IGH locus length -- see the note at the top of
-# the script on why each panel uses its own.
+# result is not a songbird peculiarity.
 #
-# Coordinates from refined_ig_loci/summary.csv (NOT the *_IGH.bed files):
+# Windows are 83,825 bp, the IGH locus length, so the locus is judged against
+# windows of its own size (see the note at the top of the script). Build with:
+#   sliding_window2.py --bed .../all_inversions.bed -w 83825 --out .../window_summary_deduplicated.tsv
+# goldeneye_panels() takes the window size as an argument, so another size can
+# be added with a second call and a filename suffix. A flat 10 kb was tried and
+# dropped: the locus then spans nine windows, and since only inversions with
+# both ends inside a window count, every inversion with arms more than 10 kb
+# apart disappears -- IGH fell from rank 1 to rank 6 purely from that.
+#
+# Coordinates from refined_ig_loci/summary.csv (NOT the *_IGH.bed files, which
+# are indexed within the extracted locus sequence, starting at its 10 kb flank):
 #   IGH  OZ060866.1 (chr 33)  1,820,007-1,903,832   83,825 bp  141 V genes
 #   IGL  OZ060852.1 (chr 19)  9,878,920-9,965,545   86,625 bp   62 V genes
-# Chromosome 33 is 1,979,950 bp, so IGH sits in its last 4% and straddles two
-# tiles: 55 inversions in 1,760,325-1,844,150 and 489 in 1,844,150-1,927,975.
-ge <- read_tsv(GOLDENEYE_WINDOWS, show_col_types = FALSE)
+# Chromosome 33 is 1,979,950 bp, so IGH sits in its last 4%.
+GE_IGH_CTG <- "OZ060866.1"; GE_IGH_START <- 1820007; GE_IGH_END <- 1903832
+GE_IGL_CTG <- "OZ060852.1"; GE_IGL_START <- 9878920; GE_IGL_END <- 9965545
+
 ge_report <- read_assembly_report(
   file.path(report_dir, "GCA_964059595.1_bBucCla1.1_assembly_report.txt"))
 
-p_counts_ge <- manhattan_alt(ge, ge_report, "num_inversions",
-                             "Inversion count per window",
-                             highlight_chrom = "33")
-p_counts_ge
-
-p_frac_ge <- manhattan_alt(ge, ge_report, "covered_fraction",
-                           "Inversion covered fraction",
-                           highlight_chrom = "33")
-p_frac_ge
-
-igh_x_ge <- locus_x(ge, ge_report, "OZ060866.1", 1820007, 1903832)
-igl_x_ge <- locus_x(ge, ge_report, "OZ060852.1", 9878920, 9965545)
-
-p_counts_ge_marked <- p_counts_ge %>%
-  mark_locus(igh_x_ge, "IGH") %>%
-  mark_locus(igl_x_ge, "IGL")
-p_counts_ge_marked
-
-save_fig("manhattan_inversions_bBucCla1.svg",        p_counts_ge)
-save_fig("manhattan_covered_fraction_bBucCla1.svg",  p_frac_ge)
-save_fig("manhattan_inversions_bBucCla1_marked.svg", p_counts_ge_marked)
-
-# Where IGH lands, at 83,825 bp windows: its window holds 489 inversions --
-# rank 1 of 13,645 windows genome-wide against a median of 0, covered_fraction
-# 0.539. The next highest anywhere else is 391. Grid-free, sliding the same
-# window in L/4 steps: 1,464 inversions fall fully inside the locus, rank 3 of
-# 54,163 (the two above it are windows straddling the locus edge, which pick up
-# inversions with one arm just outside it).
-
-# --- homopolymer richness ------------------------------------------------
+# --- homopolymer richness -------------------------------------------------
 # bBucCla1.pri.hp10kb.bed gives the homopolymer fraction of every 10 kb bin.
 # Bins are keyed by RefSeq accession, the windows by GenBank, so the join runs
-# through the assembly report. Each 83,825 bp window takes the mean of the
-# ~8.4 bins whose midpoint falls inside it.
+# through the assembly report; all 538 sequences map 1:1.
 hp_raw <- read_tsv(GOLDENEYE_HP, show_col_types = FALSE)
 names(hp_raw)[1] <- "refseq_accn"          # the file's header is "#chrom"
-
-hp_win <- hp_raw %>%
+hp_bins <- hp_raw %>%
   left_join(ge_report %>% select(genbank_accn, refseq_accn), by = "refseq_accn") %>%
   filter(!is.na(genbank_accn)) %>%
-  mutate(mid = (start + end) %/% 2,
-         window_start = (mid %/% GE_WINDOW) * GE_WINDOW) %>%
-  group_by(chr = genbank_accn, window_start) %>%
-  summarise(hp_mean = mean(hp), hp_max = max(hp),
-            n_bins = n(), n_frac = mean(n_frac), .groups = "drop")
+  transmute(chr = genbank_accn, mid = (start + end) %/% 2, hp, n_frac)
 
-ge_hp <- ge %>% left_join(hp_win, by = c("chr", "window_start"))
-stopifnot(sum(is.na(ge_hp$hp_mean)) == 0)   # all 13,645 windows carry a value
-
-# --- plot 1: the same manhattan, coloured by homopolymer richness ---
-p_counts_ge_hp <- manhattan_alt(ge_hp, ge_report, "num_inversions",
-                                "Inversion count per window",
-                                colour_by = "hp_mean")
-p_counts_ge_hp_marked <- p_counts_ge_hp %>%
-  mark_locus(igh_x_ge, "IGH") %>%
-  mark_locus(igl_x_ge, "IGL")
-p_counts_ge_hp_marked
-
-# --- plot 2: inversion count against homopolymer richness, per window ---
-# Counts are heavily zero-inflated (12,144 of 13,645 windows hold none), so the
-# y-axis is log1p and the points are drawn faintly; the line is a loess through
-# all of them. The IGH window is labelled rather than coloured.
-igh_point <- ge_hp %>% filter(chr == "OZ060866.1", window_start == 1844150)
-
-# A loess through these points is not trustworthy: the homopolymer axis is very
-# unevenly populated (5-95% of windows fall in 0.283-0.309, the max is 0.461),
-# so the curve chases a handful of windows at each end and draws a U-shape that
-# the data do not support. Equal-count deciles instead -- 1,364-1,365 windows
-# each -- with the mean inversion count and its standard error.
-hp_deciles <- ge_hp %>%
-  mutate(decile = dplyr::ntile(hp_mean, 10)) %>%
-  group_by(decile) %>%
-  summarise(hp = median(hp_mean),
-            inv = mean(num_inversions),
-            se  = sd(num_inversions) / sqrt(n()),
-            n   = n(), .groups = "drop")
-
-p_hp_scatter <- ggplot(ge_hp, aes(x = hp_mean, y = num_inversions)) +
-  geom_point(size = 0.7, alpha = 0.15, colour = "grey30") +
-  geom_errorbar(data = hp_deciles,
-                aes(x = hp, y = inv, ymin = pmax(inv - 1.96 * se, 0),
-                    ymax = inv + 1.96 * se),
-                width = 0, colour = "black", linewidth = 0.5) +
-  geom_line(data = hp_deciles, aes(x = hp, y = inv),
-            colour = "black", linewidth = 0.6) +
-  geom_point(data = hp_deciles, aes(x = hp, y = inv),
-             colour = "black", size = 1.6) +
-  geom_point(data = igh_point, size = 2, shape = 21,
-             fill = "white", colour = "black", stroke = 0.8) +
-  annotate("text", x = igh_point$hp_mean, y = igh_point$num_inversions,
-           label = "IGH", hjust = -0.35, vjust = 0.4, size = 4) +
-  scale_y_continuous(trans = "log1p", breaks = c(0, 1, 5, 20, 100, 500)) +
-  labs(x = "Homopolymer fraction per window",
-       y = "Inversion count per window") +
-  theme_classic() +
-  theme(
-    panel.background = element_blank(),
-    plot.background  = element_blank(),
-    axis.text  = element_text(size = 10),
-    axis.title = element_text(size = 14)
+# --- chromosome classes ---------------------------------------------------
+# The usual avian split: 1-10 macrochromosomes, 11-39 microchromosomes, the sex
+# chromosome apart (Z is macro-sized but is not autosomal, so lumping it with
+# the macros would confound size with sex). MT and unplaced scaffolds are
+# dropped -- unplaced sequence has no chromosome to be classified by.
+# Goldeneye sizes bear the split out: chr 10 is 33.1 Mb, chr 11 is 27.1 Mb,
+# and by chr 20 they are under 14 Mb.
+chrom_class <- function(chrom) {
+  n <- suppressWarnings(as.numeric(chrom))
+  case_when(
+    chrom %in% c("Z", "W")  ~ "Sex (Z)",
+    !is.na(n) & n <= 10     ~ "Macro (1-10)",
+    !is.na(n) & n >= 11     ~ "Micro (11-39)",
+    TRUE                    ~ NA_character_
   )
-p_hp_scatter
+}
+CLASS_LEVELS <- c("Macro (1-10)", "Micro (11-39)", "Sex (Z)")
 
-save_fig("manhattan_inversions_bBucCla1_hp.svg", p_counts_ge_hp_marked)
-save_fig("hp_vs_inversions_bBucCla1.svg",        p_hp_scatter)
+# --- everything, at one window size ---------------------------------------
+goldeneye_panels <- function(win_file, win_size, suffix) {
+  ge <- read_tsv(win_file, show_col_types = FALSE)
 
-# There is no genome-wide relationship between the two: Spearman rho = 0.015
-# (p = 0.08), Pearson r = 0.034 (p = 7e-05, significant only because n = 13,645);
-# mean homopolymer fraction is flat across inversion-count bins (0.292-0.310).
-# The IGH window is mildly homopolymer-rich -- 0.308, the 94th percentile -- but
-# that is a weak signal next to its being rank 1 of 13,645 on inversion count,
-# so homopolymer richness does not explain the peak. Note the windows are not
-# independent (neighbouring windows share sequence context), so the p-values are
-# anticonservative; the effect size is the thing to read here, and it is ~0.
+  # each window takes the mean of the 10 kb bins whose midpoint falls in it;
+  # at win_size == 10000 that is exactly one bin, so no averaging happens
+  hp_win <- hp_bins %>%
+    mutate(window_start = (mid %/% win_size) * win_size) %>%
+    group_by(chr, window_start) %>%
+    summarise(hp_mean = mean(hp), hp_max = max(hp),
+              n_bins = n(), n_frac = mean(n_frac), .groups = "drop")
+
+  ge_hp <- ge %>% left_join(hp_win, by = c("chr", "window_start"))
+  n_missing <- sum(is.na(ge_hp$hp_mean))
+  message(sprintf("[goldeneye w=%d] %d windows, %d without homopolymer data",
+                  win_size, nrow(ge_hp), n_missing))
+
+  # chromosome labels for the class plots. The column is deliberately NOT
+  # called `chrom`: add_chrom_coords() creates a column of that name from the
+  # report, and a duplicate turns it into chrom.x/chrom.y and breaks the layout.
+  ge_hp <- ge_hp %>%
+    left_join(ge_report %>% select(chr = genbank_accn, chrom_lbl = chrom),
+              by = "chr") %>%
+    mutate(class = factor(chrom_class(chrom_lbl), levels = CLASS_LEVELS))
+
+  igh_x <- locus_x(ge_hp, ge_report, GE_IGH_CTG, GE_IGH_START, GE_IGH_END)
+  igl_x <- locus_x(ge_hp, ge_report, GE_IGL_CTG, GE_IGL_START, GE_IGL_END)
+
+  p_counts <- manhattan_alt(ge_hp, ge_report, "num_inversions",
+                            "Inversion count per window",
+                            highlight_chrom = "33")
+  p_frac   <- manhattan_alt(ge_hp, ge_report, "covered_fraction",
+                            "Inversion covered fraction",
+                            highlight_chrom = "33")
+  p_marked <- p_counts %>% mark_locus(igh_x, "IGH") %>% mark_locus(igl_x, "IGL")
+
+  # No vertical rules here -- the colour already carries information, and a
+  # black line across it competes. IGH is named beside its own point; IGL is
+  # left unlabelled, since its window sits in the dense band of zero-inversion
+  # windows along the axis where a label only adds clutter.
+  p_hp <- manhattan_alt(ge_hp, ge_report, "num_inversions",
+                        "Inversion count per window",
+                        colour_by = "hp_mean", point_size = 1.4) %>%
+    label_locus_point(ge_hp, ge_report, GE_IGH_CTG, GE_IGH_START, GE_IGH_END,
+                      "num_inversions", "IGH")
+
+  # every window overlapping the IGH locus; the richest one carries the label
+  igh_win <- ge_hp %>%
+    filter(chr == GE_IGH_CTG, window_end > GE_IGH_START, window_start < GE_IGH_END)
+  igh_top <- igh_win %>% slice_max(num_inversions, n = 1)
+
+  # Just the windows. A loess was tried and dropped (it chased the sparse ends
+  # of the homopolymer axis into a U-shape the data do not support), and so was
+  # a decile summary drawn over the top. The points carry the result on their
+  # own: there is no trend to draw.
+  p_scatter <- ggplot(ge_hp %>% filter(!is.na(hp_mean)),
+                      aes(x = hp_mean, y = num_inversions)) +
+    geom_point(size = 0.7, alpha = 0.15, colour = "grey30") +
+    # only the peak window is circled, the same one the manhattan panel labels;
+    # the locus spans two windows here and the other is left as an ordinary
+    # point rather than a second unlabelled ring
+    geom_point(data = igh_top, size = 2, shape = 21,
+               fill = "white", colour = "black", stroke = 0.8) +
+    annotate("text", x = igh_top$hp_mean, y = igh_top$num_inversions,
+             label = "IGH", hjust = -0.35, vjust = 0.4, size = 4) +
+    scale_y_continuous(trans = "log1p", breaks = c(0, 1, 5, 20, 100, 500)) +
+    labs(x = "Homopolymer fraction per window",
+         y = "Inversion count per window") +
+    theme_classic() +
+    theme(panel.background = element_blank(),
+          plot.background  = element_blank(),
+          axis.text  = element_text(size = 10),
+          axis.title = element_text(size = 14))
+
+  # Micro vs macro was tried as a boxplot and dropped: it shows nothing, because
+  # the split is the wrong cut. Homopolymer richness rises with how SMALL a
+  # chromosome is, and chromosomes 11-27 are "micro" but still 27-7 Mb, so they
+  # sit with the macros. One point per chromosome against its length shows it.
+  #
+  # These means come straight from the 10 kb bins, NOT from the windows. The
+  # window summary only exists where there are inversions, so window-based
+  # means cover a biased subset: chromosome 36 would be built from 8 windows
+  # against 103 bins' worth of sequence (and come out 0.019 too low), and
+  # chromosomes 37, 38 and 39 -- the three smallest, so the most informative
+  # for a size trend -- would vanish entirely for having no inversions at all.
+  # Taking the bins directly also makes this panel independent of window size.
+  per_chrom <- hp_bins %>%
+    left_join(ge_report %>% select(chr = genbank_accn, chrom, seq_length),
+              by = "chr") %>%
+    mutate(class = factor(chrom_class(chrom), levels = CLASS_LEVELS)) %>%
+    filter(!is.na(class)) %>%
+    group_by(chrom_lbl = chrom, class) %>%
+    summarise(len = max(seq_length), hp = mean(hp), n = n(), .groups = "drop")
+
+  # Inversions per Mb of whole chromosome, counted from the BED. Two things to
+  # be careful about:
+  #
+  # 1. The BED is NOT deduplicated -- LASTZ reports each inversion twice, once
+  #    per arm -- and the duplication is not uniform: the raw/dedup ratio runs
+  #    from 1 to 2 across chromosomes (1.505 overall, 179,942 rows for 119,593
+  #    inversions). sliding_window2.py dedups before windowing, so raw counts
+  #    here would not be on the same footing as anything else in the pipeline.
+  #    The key matches that script's: the pair of (start, end) intervals,
+  #    ordered, so arm A-B and arm B-A collapse to one.
+  # 2. A mean per window is deliberately NOT used: the window summary spans
+  #    only 0 to the last inversion on a sequence, so a chromosome whose
+  #    inversions are clustered gets few windows and an inflated mean (it
+  #    reports rho = +0.764 against homopolymer fraction, against +0.508 here).
+  inv_bed <- read_tsv(GOLDENEYE_BED, show_col_types = FALSE) %>%
+    mutate(first_is_left = start1 <= start2,
+           s_a = pmin(start1, start2), s_b = pmax(start1, start2),
+           e_a = ifelse(first_is_left, end1, end2),
+           e_b = ifelse(first_is_left, end2, end1)) %>%
+    distinct(chr = name1, s_a, e_a, s_b, e_b) %>%
+    count(chr, name = "n_inv")
+  per_chrom <- per_chrom %>%
+    left_join(ge_report %>% select(chrom_lbl = chrom, chr = genbank_accn),
+              by = "chrom_lbl") %>%
+    left_join(inv_bed, by = "chr") %>%
+    mutate(n_inv = coalesce(n_inv, 0L), inv_per_Mb = n_inv / (len / 1e6))
+
+  # Shared between the two per-chromosome panels: same shapes, same labelling
+  # rule (everything under 10 Mb), repelled but with the leader lines off.
+  chrom_labels <- function() {
+    ggrepel::geom_text_repel(
+      data = ~ filter(.x, len < 1e7), aes(label = chrom_lbl),
+      size = 3.2, min.segment.length = Inf, segment.color = NA,
+      box.padding = 0.25, point.padding = 0.2, max.overlaps = Inf, seed = 1)
+  }
+  chrom_theme <- function() {
+    list(scale_shape_manual(values = c(16, 21, 17), name = NULL),
+         theme_classic(),
+         theme(legend.position = "top",
+               panel.background = element_blank(),
+               plot.background  = element_blank(),
+               axis.text  = element_text(size = 10),
+               axis.title = element_text(size = 14)))
+  }
+
+  p_chrom_size <- ggplot(per_chrom, aes(x = len / 1e6, y = hp)) +
+    geom_point(aes(shape = class), size = 2.2, colour = "black", fill = "white") +
+    # The short chromosomes are where the trend lives and there is room for
+    # them, so every chromosome under 10 Mb is named.
+    chrom_labels() +
+    scale_x_continuous(trans = "log10") +
+    labs(x = "Chromosome length (Mb, log scale)",
+         y = "Mean homopolymer fraction") +
+    chrom_theme()
+
+  # Homopolymer-rich chromosomes do carry more inversions per Mb across the
+  # genome (rho = +0.508, p = 0.001, n = 40; +0.573 with chromosome length
+  # partialled out), but see the note at the end of this section: it does not
+  # survive inside either size class, so this panel documents a pattern that
+  # the analysis goes on to explain away rather than a result to lean on.
+  # log1p on y because densities run from 0 (chromosome 39) to 1,594 per Mb.
+  p_chrom_inv <- ggplot(per_chrom, aes(x = hp, y = inv_per_Mb)) +
+    geom_point(aes(shape = class), size = 2.2, colour = "black", fill = "white") +
+    chrom_labels() +
+    scale_y_continuous(trans = "log1p", breaks = c(0, 1, 10, 100, 1000)) +
+    labs(x = "Mean homopolymer fraction",
+         y = "Inversions per Mb of chromosome") +
+    chrom_theme()
+
+  sfx <- function(stem) sprintf("%s%s.svg", stem, suffix)
+  save_fig(sfx("manhattan_inversions_bBucCla1"),        p_counts)
+  save_fig(sfx("manhattan_covered_fraction_bBucCla1"),  p_frac)
+  save_fig(sfx("manhattan_inversions_bBucCla1_marked"), p_marked)
+  save_fig(sfx("manhattan_inversions_bBucCla1_hp"),     p_hp)
+  save_fig(sfx("hp_vs_inversions_bBucCla1"),            p_scatter)
+  save_fig(sfx("chrom_size_hp_bBucCla1"),               p_chrom_size)
+  save_fig(sfx("chrom_hp_inversions_bBucCla1"),         p_chrom_inv)
+
+  invisible(list(data = ge_hp, igh = igh_win,
+                 counts = p_counts, frac = p_frac, marked = p_marked,
+                 hp = p_hp, scatter = p_scatter,
+                 chrom_size = p_chrom_size, chrom_inv = p_chrom_inv,
+                 per_chrom = per_chrom))
+}
+
+ge_locus <- goldeneye_panels(GOLDENEYE_WINDOWS, GE_WINDOW, "")
+
+# kept under the old names so the rest of the session can poke at them
+ge     <- ge_locus$data
+ge_hp  <- ge_locus$data
+
+# At 83,825 bp windows the IGH window holds 489 inversions -- rank 1 of 13,645
+# windows genome-wide against a median of 0, covered_fraction 0.539; the next
+# highest anywhere else is 391. Grid-free, sliding the same window in L/4 steps:
+# 1,464 inversions fall fully inside the locus, rank 3 of 54,163 (the two above
+# it straddle the locus edge and pick up inversions with one arm outside it).
 #
-# The signal is at the chromosome level instead. Mean homopolymer fraction per
-# chromosome, for chromosomes with >= 10 windows:
-#   33: 0.372   30: 0.336   34: 0.328   31: 0.322   28: 0.305   ... median 0.293
-# The five richest are all microchromosomes, and chromosome 33 -- the one
-# carrying IGH -- is the richest in the genome. So homopolymer richness tracks
-# microchromosome status rather than inversion density, and IGH being on a
-# homopolymer-rich chromosome follows from which chromosome it is on.
-
-# Where IGH lands on this background, at 357,659 bp windows:
-#   its window holds 2,796 inversions -- rank 1 of 3,647 windows genome-wide,
-#   covered_fraction 0.877 (99.8th percentile). Grid-free check, sliding the
-#   same window in L/4 steps across the genome: 5,317 inversions fall fully
-#   inside the locus, again rank 1 of 14,153 windows against a median of 1.
-#   The IGL locus contains none at all.
-# On a matched-window background IGH is therefore the genome maximum, not a
-# typical window. Whatever the legend claims has to match that.
-
-# === ZEBRA FINCH (bTaeGut7.mat, the data loaded at the top of the script) ===
-# zf_report <- read_assembly_report(
-#   file.path(report_dir, "GCA_048771995.1_bTaeGut7.mat_assembly_report.txt"))
-# manhattan_alt(inversions, zf_report, "num_inversions",
-#               "Inversion count per window")
-
+# Homopolymer richness does NOT explain that peak. At window level there is no
+# relationship: Spearman rho = 0.015 (p = 0.08), Pearson r = 0.034 (p = 7e-05,
+# significant only because n = 13,645), and mean homopolymer fraction is flat
+# across inversion-count bins (0.292-0.310). The IGH window is mildly rich --
+# 0.308, the 94th percentile -- which is weak next to rank 1 of 13,645 on
+# inversions. Windows are not independent (neighbours share sequence context),
+# so the p-values are anticonservative; read the effect size, and it is ~0.
+#
+# The signal is at chromosome level, and it is about chromosome SIZE rather
+# than the micro/macro label. Taking the homopolymer bins directly (so every
+# chromosome is covered, including 37-39, which carry no inversions at all),
+# mean homopolymer fraction against chromosome length gives Spearman
+# rho = -0.633 over 40 chromosomes. The richest are the smallest:
+#   39 (0.118 Mb) 0.390   38 (0.217 Mb) 0.383   37 (0.251 Mb) 0.380
+#   33 (1.98 Mb)  0.372   36 (1.03 Mb)  0.342   30 (4.19 Mb)  0.336
+# against a genome median near 0.296, with every macrochromosome and Z flat at
+# 0.293-0.297. Chromosome 33, which carries IGH, is the richest chromosome
+# above 1 Mb and fourth overall.
+#
+# So homopolymer richness tracks how small a chromosome is, and IGH sitting on
+# a homopolymer-rich chromosome follows from which chromosome it is on.
+#
+# Are homopolymers and inversions correlated at all? The answer flips sign with
+# the scale, so a single pooled number misleads (Simpson's paradox). Measuring
+# inversion density as inversions per Mb of WHOLE chromosome:
+#   between chromosomes                     rho = +0.474  p = 0.002   n = 40
+#     chromosome length partialled out      rho = +0.552  p = 3e-04
+#     micros only                           rho = +0.444  p = 0.017   n = 29
+#     micros, length partialled out         rho = +0.268  p = 0.16    <- gone
+#     micros under 10 Mb only               rho = +0.154  p = 0.55    <- gone
+#     macros + Z only                       rho = +0.836  p = 0.003   n = 11
+#   within chromosomes                      flat to negative: 8 of 30 reach
+#                                           p < 0.05 (1.5 expected) and the
+#                                           significant ones are mostly
+#                                           negative (32 = -0.485, 30 = -0.363)
+#   pooled over all windows                 rho = +0.015  p = 0.08  n = 13,645
+# The between-chromosome result does NOT survive within either class, so treat
+# it as an aggregation artefact rather than an association. Microchromosomes
+# are the only group where homopolymer fraction really varies (range 0.098,
+# against 0.0035 for all macros plus Z), and within them it is close to a pure
+# proxy for chromosome length (rho = -0.886, p = 6e-07); partial length out and
+# it falls to +0.268 (p = 0.16), or narrow the length range to micros under
+# 10 Mb and it is +0.154 (p = 0.55). The macro +0.836 turns on hp differences
+# of ~0.001 and on both variables tracking length together there (+0.682 and
+# +0.791, n = 11) -- the opposite sign to the genome-wide hp/length trend.
+# Do NOT use a per-window chromosome mean, which
+# gives +0.764: the window summary spans only 0 to the last inversion on a
+# sequence, so clustered inversions yield few windows and an inflated mean.
+# Conditioning on the outcome is also unstable and should not be reported:
+# windows with >= 1 inversion give -0.170, windows with >= 5 give +0.209.
+#
+# What this does NOT license is the claim that homopolymers drive the IGH peak.
+# That is a within-chromosome question, and within chromosomes the relationship
+# is absent or negative -- on chromosome 33 itself rho = -0.128 (p = 0.55), and
+# the peak window is the 94th percentile for homopolymer fraction while being
+# rank 1 of 13,645 for inversions.
+#
+# Put directly: is IGH still an outlier against homopolymer-MATCHED windows?
+# Yes. Nothing beats its 489 inversions in any matched set --
+#   hp +/- 0.002 (n =   425)  0 windows above IGH  p = 0.0023
+#   hp +/- 0.005 (n = 1,313)  0                    p = 0.00076
+#   hp +/- 0.010 (n = 4,086)  0                    p = 0.00024
+#   nearest 200 by hp         0                    p = 0.005
+#   hp +/- 0.005, chr 33 removed (n = 1,311)  0    p = 0.00076
+#   chromosome 33 alone (n = 24)              0    p = 0.04
+# In the +/- 0.005 band the median window holds 0 inversions and the 95th
+# percentile holds 1; the runner-up has 206. These are exact permutation
+# p-values, floored by the size of each matched set (1/426 at n = 425), so the
+# smaller sets are at their resolution limit rather than weaker.

@@ -6,9 +6,9 @@ exploratory.
 | Script | Saves |
 |--------|-------|
 | `Figure1AB.R` | `Figure1AB_resized.svg`, `Figure1_contig_len{,_green}.svg`, `IGL_histograms{,_green}.svg`, `IGH_IGL_contig_strand.svg` |
-| `figure_1c.R` | `Figure1C.svg` — avg inversion length \| genes in inversion region \| phylolm scatter |
+| `figure_1c.R` | `Figure1C{_cov-<covariates>}{_completeloci}.svg` — avg inversion length \| V genes in inversion region \| phylolm scatter |
 | `mindir_tree.R` | `mindir_tree_current_weighted.svg` — the butterfly |
-| `manhattan_plot.R` | `manhattan_inversions_bHaeMex1{,_IGL}.svg`, `manhattan_covered_fraction_bHaeMex1.svg`, `manhattan_inversions_bPasDom1{,_marked}.svg`, `manhattan_covered_fraction_bPasDom1.svg`, `manhattan_inversions_bBucCla1{,_marked,_hp}.svg`, `manhattan_covered_fraction_bBucCla1.svg`, `hp_vs_inversions_bBucCla1.svg` |
+| `manhattan_plot.R` | `manhattan_inversions_bHaeMex1{,_IGL}.svg`, `manhattan_covered_fraction_bHaeMex1.svg`, `manhattan_inversions_bPasDom1{,_marked}.svg`, `manhattan_covered_fraction_bPasDom1.svg`, `manhattan_inversions_bBucCla1{,_marked,_hp}.svg`, `manhattan_covered_fraction_bBucCla1.svg`, `hp_vs_inversions_bBucCla1.svg`, `chrom_size_hp_bBucCla1.svg`, `chrom_hp_inversions_bBucCla1.svg` |
 | `hairpin_identity.R` | `hairpin.svg`, `hairpin_all_windows.svg` |
 | `rss_position_oriented.R` | `IGH_IGL_RSS_pos_oriented.svg` |
 | `rss_correlation.R` | **nothing** — builds `p_combined_simple`, the left panel of the figure above, and is sourced by it |
@@ -105,9 +105,17 @@ window takes the mean of the ~8.4 bins whose midpoint falls inside it, and all
 
 Two figures come out of it: `manhattan_inversions_bBucCla1_hp.svg` (the same
 panel coloured by homopolymer fraction) and `hp_vs_inversions_bBucCla1.svg`
-(inversion count against homopolymer fraction, per window).
+(inversion count against homopolymer fraction, per window). The coloured panel
+drops the vertical IGH/IGL rules the greyscale panels use -- the colour already
+carries information and a black rule across it competes -- and writes each
+IGH name beside its own point instead, via `label_locus_point()`. IGL is not
+labelled there: its window sits in the dense band of zero-inversion windows
+along the axis, where a label is only clutter. The dots are slightly larger
+(1.4 against the default 0.9) so the hue is legible.
 
-**There is no window-level relationship.** Spearman rho = 0.015 (p = 0.08),
+**There is no window-level relationship**, at either window size: Spearman
+rho = 0.015 at 83,825 bp and -0.0015 at 10 kb, where each window is exactly one
+homopolymer bin and no averaging is involved. Spearman rho = 0.015 (p = 0.08),
 Pearson r = 0.034 (p = 7e-05, significant only because n = 13,645); mean
 homopolymer fraction is flat across inversion-count bins (0.292-0.310). The
 IGH window is mildly rich -- 0.308, the 94th percentile -- which is weak next to
@@ -128,21 +136,263 @@ very unevenly populated (5-95% of windows fall in 0.283-0.309; the maximum is
 - the colour scale is clamped to the 1st-99th percentile with `oob = squish`,
   or a handful of outliers eat the whole ramp and every ordinary window comes
   out the same colour;
-- the scatter uses **equal-count deciles** (1,364-1,365 windows each) with the
-  mean and its standard error, not a loess. A loess chases the sparse ends and
-  draws a U-shape the data do not support.
+- the scatter is plain points, with no fitted line. A loess was tried and
+  dropped (it chased the sparse ends into a U-shape the data do not support),
+  and so was an equal-count decile summary drawn over the top: with no trend to
+  show, both were decoration that implied one.
 
 The ramp is viridis `mako`, reversed, trimmed to 0.1-0.95: single-hue enough to
 stay readable, perceptually uniform, and monotonic in lightness so it survives
 greyscale printing.
 
+### Why the window is 83,825 bp and not something round
+
+`goldeneye_panels()` takes the window size as an argument, so another size is a
+second call away. A flat 10 kb was built and dropped:
+
+| window | windows | IGH best window | rank | genome max |
+|--------|--------:|----------------:|-----:|-----------:|
+| 83,825 bp (IGH locus length) | 13,645 | 489 | **1** | 489 (= IGH) |
+| 10,000 bp | 114,073 | 31 | 6 | 90 (chr 1) |
+
+At 10 kb the 83,825 bp locus is spread over nine windows, and
+`sliding_window2.py` counts only inversions with **both** ends inside a window,
+so every inversion whose arms are more than 10 kb apart -- most of what makes
+this locus distinctive -- is dropped. The peak is divided and then truncated,
+and IGH falls to 6th behind a window on chromosome 1. It was worth checking
+because 10 kb pairs 1:1 with the homopolymer bins, and the homopolymer result
+is the same either way (Spearman rho = 0.015 at 83,825 bp, -0.0015 at 10 kb).
+
+### Chromosome size, not micro vs macro
+
+`chrom_size_hp_bBucCla1.svg` plots mean homopolymer fraction per chromosome
+against chromosome length, one point each, shape by class, with every
+chromosome under 10 Mb named. The labels are repelled but the leader lines are
+switched off (`min.segment.length = Inf`) -- the lines were the thicket, not the
+labels.
+
+**These means come from the 10 kb bins directly, not from the windows**, and so
+do not depend on the window size. The window summary only exists where there
+are inversions, so window-based means cover a biased subset of each chromosome:
+chromosome 36 would be built from 8 windows against 103 bins' worth of
+sequence and come out 0.019 too low, and chromosomes 37, 38 and 39 -- the three
+smallest, and the most informative for a size trend -- would vanish altogether
+for carrying no inversions at all. Mean inversions per window is window-based
+and kept as a separate column.
+
+Boxplots of micro vs macro were built first and dropped, because the split
+shows nothing: mean homopolymer fraction is 0.296 (macro 1-10), 0.297
+(micro 11-39) and 0.296 (Z). Micro/macro is the wrong cut. Richness rises as
+chromosomes get **small**, and chromosomes 11-27 are nominally micro but still
+27.1 down to 6.8 Mb, so they sit with the macros at 0.29-0.305; only below
+about 5 Mb does it climb. Spearman rho = **-0.633** over 40 chromosomes.
+
+| chromosome | length | mean homopolymer fraction |
+|---|---:|---:|
+| 39 | 0.118 Mb | 0.390 |
+| 38 | 0.217 Mb | 0.383 |
+| 37 | 0.251 Mb | 0.380 |
+| **33 (IGH)** | **1.98 Mb** | **0.372** |
+| 36 | 1.03 Mb | 0.342 |
+| 30 | 4.19 Mb | 0.336 |
+| macrochromosomes and Z | 33-131 Mb | 0.293-0.297 |
+
+Chromosome 33, which carries IGH, is the richest chromosome above 1 Mb and
+fourth overall, and it also has the highest mean inversion count per window
+(33.8). IGH therefore sits on a small, homopolymer-rich, inversion-dense
+chromosome -- but that is a property of the chromosome, not evidence that
+homopolymers drive the inversions.
+
+Whether the two are associated depends on the scale you ask at, and the two
+scales disagree in sign -- Simpson's paradox, so a single pooled number is
+misleading.
+
+**Between chromosomes: positive, but it is a chromosome-length effect.**
+Inversions per Mb of whole chromosome against mean homopolymer fraction -- this
+is `chrom_hp_inversions_bBucCla1.svg`, which shares its shapes and labelling
+rule with the size panel:
+
+| test | n | Spearman rho | p |
+|------|--:|-------------:|--:|
+| all chromosomes | 40 | +0.508 | 0.00095 |
+| chromosome length partialled out | 40 | +0.573 | 0.00015 |
+| microchromosomes only | 29 | +0.492 | 0.0074 |
+| **micros, chromosome length partialled out** | 29 | **+0.281** | **0.14** |
+| **micros under 10 Mb only** | 17 | **+0.189** | **0.47** |
+| macrochromosomes + Z only | 11 | +0.836 | 0.0026 |
+
+Counts are **deduplicated**: `all_inversions.bed` lists each inversion twice,
+once per arm, and the duplication is uneven -- the raw/dedup ratio runs from 1
+to 2 across chromosomes (1.505 overall, 179,942 rows for 119,593 inversions).
+`sliding_window2.py` dedups before windowing, so raw counts would not be on the
+same footing as the rest of the pipeline. Using raw counts instead gives +0.474
+rather than +0.508; using the fraction of the chromosome covered by inversions
+gives +0.515, and +0.597 with length removed. The choice of measure does not
+change any conclusion.
+
+**It does not survive within either class.** Microchromosomes are the only
+group where homopolymer fraction really varies (range 0.098, against 0.0035
+across all macros plus Z), and within them homopolymer fraction is almost a
+pure proxy for chromosome length: rho = **-0.886** (p = 6e-07). Partial out
+length and the association drops to +0.268 (p = 0.16); narrow the length range
+instead, to micros under 10 Mb, and it is +0.154 (p = 0.55).
+
+The macro-only +0.836 is not support either. Homopolymer fraction spans
+0.294-0.297 there -- the ranks turn on differences of ~0.001 -- and within
+macros both variables track length in the same direction (hp ~ length +0.682,
+inversions per Mb ~ length +0.791, n = 11). Note that is the *opposite* sign to
+the genome-wide hp/length relationship, which is a further sign the macro
+numbers are not measuring what the label says.
+
+So the whole-genome +0.508 is an aggregation of two confounded within-group
+patterns, not evidence that homopolymer content and inversion density are
+related. An earlier version of this file called it "robust"; the robustness
+checks run then (dropping extremes, splitting by class) did not address the
+length confound inside each class, and this supersedes that.
+
+The panel says the same thing by eye: among the homopolymer-rich
+microchromosomes, 34, 33 and 37 carry 1,594 / 1,148 / 450 inversions per Mb
+while 36, 38 and 39 carry 10 / 32 / 0.
+
+**Within chromosomes: flat to negative.** Of the 30 chromosomes with at least
+20 windows and 10 carrying inversions, 8 reach p < 0.05 against 1.5 expected by
+chance -- so there is real structure -- but the significant ones are mostly
+*negative* (32: -0.485, 30: -0.363, 21: -0.212; "Unplaced" at -0.453 is not a
+chromosome and is confounded by scaffold identity).
+
+**Pooled over all windows the two cancel**: rho = +0.015 (p = 0.08, n = 13,645),
+and -0.0015 at 10 kb. Conditioning makes it unstable rather than clearer --
+windows with >= 1 inversion give -0.170 (p = 3e-11, n = 1,501) and windows with
+>= 5 give +0.209 (p = 0.001, n = 232) -- which is selection on the outcome, not
+a finding.
+
+Earlier drafts of this file called the chromosome-level result "suggestive, not
+established" and quoted a per-window chromosome mean of +0.764; the first was
+too cautious and the second was inflated by window coverage (the window summary
+spans only 0 to the last inversion on a sequence, so clustered inversions give
+few windows and a high mean). Use inversions per Mb.
+
+The defensible statement is that homopolymer richness is a property of short
+chromosomes and does not predict which windows carry inversions. The IGH window
+makes the point on its own: rank 1 of 13,645 on inversion count, but only the
+94th percentile on homopolymer fraction.
+
+**The coloured manhattan panel shows this without needing a second figure**, and
+the legend can say so. On its clamped ramp (0.276-0.355, 0 = palest,
+100 = darkest):
+
+- the IGH peak sits at **41%** of the ramp, against a genome mean of 26% -- a
+  mid-tone, not a dark point;
+- mean colour position is flat across inversion-count bins: 26 (zero
+  inversions), 28, 28, 21, 43, 32 (>100);
+- **1,125 of the 1,365 darkest windows have zero inversions**;
+- and chromosome 33 makes the point internally: most of its windows saturate
+  the dark end, but several of those -- at 502,950, 754,425, 1,173,550,
+  1,508,850 and 1,676,500 -- carry no inversions at all, while the inversion
+  peak at 1,844,150 is one of the paler windows on the chromosome.
+
+### Summarising homopolymer content per chromosome: mean, max or a quantile?
+
+The mean is confounded with chromosome length, so the obvious alternative is
+the most homopolymer-rich window on each chromosome. **It does not work, and
+the reason is a ceiling.** Almost every chromosome contains at least one 10 kb
+bin at around 0.50 homopolymer fraction regardless of its size -- chromosome 2
+(120 Mb) peaks at 0.518, chromosome 17 at 0.500, chromosome 15 at 0.500 -- so
+the maximum carries almost no information. Only 33 (0.572) and 34 (0.529)
+stand out at all.
+
+Against inversions per Mb, n = 40, with and without chromosome length removed:
+
+| summary | rho | p | rho, length removed | p |
+|---------|----:|--:|--------------------:|--:|
+| mean | +0.508 | 0.001 | +0.573 | 0.0002 |
+| **max** | **+0.085** | **0.60** | **+0.081** | **0.62** |
+| 99th percentile | +0.276 | 0.085 | +0.352 | 0.027 |
+| 95th percentile | +0.219 | 0.18 | +0.440 | 0.005 |
+| fraction of bins > 0.35 | +0.269 | 0.093 | +0.352 | 0.027 |
+
+The max is at least not a sampling artefact (rho = -0.032 against the number of
+bins, so longer chromosomes do not win simply by having more chances), unlike
+the quantiles, which track length almost as strongly as the mean does
+(95th percentile vs bin count: rho = -0.830).
+
+And within microchromosomes with length partialled out, none of them survives:
+mean +0.281 (p = 0.14), max +0.233 (p = 0.22), 99th percentile +0.348
+(p = 0.065), fraction > 0.35 +0.255 (p = 0.18). (The max and quantile rows were
+computed on raw counts; deduplicating shifts them by a few hundredths and
+changes nothing.)
+
+So the choice of summary is not what is holding the chromosome-level result
+back. There is nothing there to find.
+
+### Window level, with chromosome controlled
+
+Windows are the better unit of analysis -- a chromosome mean confounds
+homopolymer content with chromosome length, as above, while a window does not.
+Taking the 13,438 windows on named chromosomes (dropping unplaced scaffolds,
+which are not a chromosome):
+
+| test | rho / coefficient | p |
+|------|------------------:|--:|
+| pooled, chromosome ignored | rho = +0.054 | 5.6e-10 |
+| ranks taken within each chromosome, then pooled | rho = +0.040 | 4.5e-06 |
+| quasipoisson count model, chromosome as fixed effect | **-14.5** per unit hp | 8.3e-05 |
+| microchromosome windows only, within chromosome | rho = +0.014 | 0.41 |
+| chromosome 33 alone (24 windows) | rho = -0.128 | 0.55 |
+
+**These do not agree on the sign.** The rank tests give a small positive, the
+count model a clear negative (+0.01 homopolymer fraction multiplies the
+expected count by 0.865). The rank tests are unreliable here because 89% of
+windows hold zero inversions and are all tied, while the count model is fitting
+quasipoisson to extremely overdispersed, zero-inflated data where a handful of
+windows carry hundreds of counts. Both are "significant" only because n is
+13,438; the rank effect explains 0.16% of the variance.
+
+So the window-level answer is that there is no reliable relationship, which is
+what the pooled figure (rho = +0.015 over all 13,645 windows including unplaced
+scaffolds) says too. Note the pooled value moves from +0.015 to +0.054 simply
+by dropping unplaced scaffolds -- another sign the signal is noise.
+
+The matched-window analysis below is this idea done properly: rather than
+fitting a trend to a flat, zero-inflated cloud, it asks whether IGH is still
+exceptional among windows of the same homopolymer content. That test is
+decisive where these are not.
+
+### Is IGH still an outlier against homopolymer-matched windows?
+
+Yes, and by a wide margin. Taking the windows whose homopolymer fraction is
+close to the IGH window's (0.308) and asking how many of them beat its 489
+inversions:
+
+| matched set | n | windows above IGH | percentile | p |
+|-------------|--:|------------------:|-----------:|--:|
+| all windows (unmatched) | 13,645 | 0 | 99.99 | 7.3e-05 |
+| hp within +/- 0.002 | 425 | **0** | 99.76 | 0.0023 |
+| hp within +/- 0.005 | 1,313 | **0** | 99.92 | 0.00076 |
+| hp within +/- 0.010 | 4,086 | **0** | 99.98 | 0.00024 |
+| nearest 200 windows by hp | 200 | **0** | 99.50 | 0.005 |
+| hp +/- 0.005, chromosome 33 removed | 1,311 | **0** | 100.00 | 0.00076 |
+| chromosome 33 alone (all 24 windows) | 24 | **0** | 95.83 | 0.04 |
+
+Nothing beats it in any matched set, including one that excludes its own
+chromosome. In the +/- 0.005 band (hp 0.303-0.313) the median window holds 0
+inversions and the 95th percentile holds 1; the runner-up has 206 against
+IGH's 489.
+
+The p-values are exact permutation values and are floored by the size of each
+matched set (the best attainable at n = 425 is 1/426 = 0.0023), so the smaller
+sets are not weaker evidence -- they are at their resolution limit.
+
+This is the direct answer to "could the inversion peak just be homopolymer
+content?". It is not.
+
 ### Marking the IGH chromosome
 
 `manhattan_alt()` takes `highlight_chrom` (default `NULL`, which leaves the
 finch and sparrow panels exactly as they were). The goldeneye panels pass
-`highlight_chrom = "33"`: that chromosome's points go **black** and the
-alternating bands step back from `grey25`/`grey65` to `grey55`/`grey78`, so the
-emphasis reads without introducing a hue. It also takes `colour_by` to colour
+`highlight_chrom = "33"`: the bands alternate **black** and `grey65`, and the
+named chromosome is forced to black wherever it would otherwise have landed on
+the grey one. It also takes `colour_by` to colour
 points by a continuous column instead of the bands -- one function rather than a
 near-duplicate per panel.
 
@@ -247,3 +497,39 @@ The script also answers "how much does the phylogeny explain inversion count?",
 which λ and K do not: leave-one-out prediction from the tree alone, intercept-only
 model comparison (white/λ/BM/OU), between-order variance, and the ceiling set by
 within-species haplotype replication.
+
+## figure_1c.R: covariates in the phylolm panel
+
+`PHYLO_COVARIATES` adds terms to the panel's model (`locus_frac_main`,
+`locus_length`, `contig_length`, `igh_num_contigs`, `igh_assigned`);
+`COMPLETE_LOCI_ONLY` instead drops haplotypes whose IGH locus is not fully on
+the analysed contig. Both record themselves in the output filename, so a
+covariate run never overwrites the published `Figure1C.svg`. The regression line
+is drawn at the covariates' means, not at the raw intercept, so it stays the
+partial relationship β refers to.
+
+**`locus_frac_main` is bimodal and should not be read as a continuous covariate.**
+Over all 354 IGH haplotypes, 300 (84.7%) sit at exactly 1.0 and the remaining 54
+fall between 0.34 and 0.79 — nothing at all between 0.80 and 1.0, because a split
+locus loses roughly half its genes rather than a few percent. In the Fig 1F
+species set only 9 of 127 are below 1, so as a covariate it is a dummy for nine
+species: β = +0.98 ± 0.93 (p = 0.29) on v1 but −0.41 ± 0.32 (p = 0.20) on v2, a
+sign flip that shows it is not estimable. `COMPLETE_LOCI_ONLY = TRUE` is the
+better control and moves the inversion slope by 0.005 (0.511 → 0.506, n = 114).
+It is what the script is now set to.
+
+**The exclusion cancels v2's species gain exactly.** All 7 species v2 adds over
+v1 have split IGH loci (`Melospiza melodia`, `Zosterops lateralis`,
+`Lycocorax pyrrhopterus`, `Willisornis vidua`, `Falco biarmicus`,
+`Trogon surrucura`, `Anser cygnoides`), so v1 and v2 reduce to the *same* 114
+complete-locus species and give identical statistics (β = +0.506, p = 4.4e-26,
+λ = 0.760). v2 is worth using for the full-data model (123 species) but buys
+nothing once partial loci are excluded.
+
+Note a **pre-existing** rendering fault, unrelated to these switches: `save_fig`
+sends the panel through the cairo `svg()` device, which fails on the β and λ in
+the annotation (`conversion failure ... in 'mbcsToSbcs'`) even in a UTF-8 locale,
+so those two glyphs are dropped from the unattended SVG. The published figures
+are hand-exported from RStudio, where they render, so this only affects the
+reproduction check — but it does mean `figures/*/Figure1C*.svg` is missing its
+Greek letters.

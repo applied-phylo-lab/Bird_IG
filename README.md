@@ -158,6 +158,7 @@ plots/manuscript/      The six manuscript figure scripts
 tree_analyses/         Gene trees: distances, and the pooled population V tree
 within_species_inversions/          Within-species comparison
 manhattan_plot_inversion_coverage/  Window summaries for the manhattan figure
+chromatin_boundaries/  CTCF / DIVAC motif scan of the loci and their flanks (reviewer check)
 read_support/          HiFi read support for inversion calls (IGV-like figure)
 repeat_alignment/      Inverted repeat arms aligned base by base, with their V genes
 sex_check/             Self-contained ZW read-depth check

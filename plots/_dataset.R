@@ -16,7 +16,7 @@
 #     source("plots/_dataset.R")
 
 # ---- switch this line ----
-DATASET <- "v1"          # "v1" (manuscript) or "v2" (updated)
+DATASET <- "v2"          # "v1" (manuscript) or "v2" (updated)
 # --------------------------
 
 if (!DATASET %in% c("v1", "v2")) stop("DATASET must be 'v1' or 'v2', got: ", DATASET)

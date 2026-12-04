@@ -51,10 +51,18 @@ N_BOOT <- 500
 # Simulations for the Blomberg's K randomisation test.
 N_SIM  <- 999
 
+# Restrict to haplotypes whose IGH locus is fully on the contig being analysed,
+# mirroring COMPLETE_LOCI_ONLY in plots/manuscript/figure_1c.R. Set this to match
+# whatever the figure is built with, so the phylogenetic signal reported in the
+# text describes the same species the panel shows. With the filter on,
+# locus_frac_main is constant by construction and is dropped from the models.
+COMPLETE_LOCI_ONLY <- TRUE
+
 set.seed(1)
 
-OUT_TXT <- fig_path("fig1f_covariate_check.txt")
-OUT_TSV <- fig_path("fig1f_covariate_check_models.tsv")
+.tag    <- if (COMPLETE_LOCI_ONLY) "_completeloci" else ""
+OUT_TXT <- fig_path(sprintf("fig1f_covariate_check%s.txt", .tag))
+OUT_TSV <- fig_path(sprintf("fig1f_covariate_check%s_models.tsv", .tag))
 
 # Tee the console report to a file as well, so the numbers can be pasted into a
 # response to reviewers without re-running.
@@ -187,6 +195,14 @@ say("  gap (N) bases in the extracted locus: %d of %d haplotypes have any; max =
     format(max(per_hap$gap_bp, na.rm = TRUE)))
 say("")
 
+if (COMPLETE_LOCI_ONLY) {
+  .before <- nrow(per_hap)
+  per_hap <- per_hap %>% filter(!is.na(locus_frac_main), locus_frac_main >= 1)
+  say("COMPLETE_LOCI_ONLY: kept %d of %d haplotypes (locus fully on one contig)",
+      nrow(per_hap), .before)
+  say("")
+}
+
 trait <- per_hap %>%
   group_by(LatinName) %>%
   summarise(Order          = first(Order),
@@ -219,6 +235,18 @@ full_ok    <- base_ok & Reduce(`&`, lapply(COVARS, function(v) !is.na(trait[[v]]
 trait_full <- trait[full_ok, ]
 phy_full   <- drop.tip(tree, tree$tip.label[!full_ok])
 trait_full <- trait_full[phy_full$tip.label, ]
+
+# Drop covariates with no variance left. COMPLETE_LOCI_ONLY makes two of them
+# constant by construction -- locus_frac_main is 1 by definition of the filter,
+# and a locus fully on one contig has igh_num_contigs == 1 -- and a constant
+# column makes phylolm's design matrix singular rather than merely uninformative.
+.const <- COVARS[vapply(COVARS, function(v) {
+  z <- trait_full[[v]]; length(unique(z[!is.na(z)])) < 2 }, logical(1))]
+if (length(.const)) {
+  say("dropped (no variance in this species set): %s", paste(.const, collapse = ", "))
+  say("")
+  COVARS <- setdiff(COVARS, .const)
+}
 
 say("species on the tree with inversions + V genes + locus length: %d", nrow(trait_base))
 say("            ... and also every length/contiguity covariate: %d", nrow(trait_full))
@@ -284,6 +312,26 @@ specs <- list(
                      igh_num_contigs + locus_frac_main + igh_assigned,
                                                                   "full",  "+ everything (length and contiguity)")
 )
+
+# With COMPLETE_LOCI_ONLY the locus_frac_main term is constant, so the models
+# carrying it are refitted without it (M5 becomes a duplicate of M0 and is cut).
+if (length(.const)) {
+  specs <- lapply(specs, function(sp) {
+    tl <- attr(terms(sp[[2]]), "term.labels")
+    if (any(tl %in% .const)) {
+      kept <- setdiff(tl, .const)
+      if (!length(kept)) return(NULL)        # nothing left but the intercept
+      sp[[2]] <- reformulate(kept, response = "NumV")
+      sp[[4]] <- paste0(sp[[4]], sprintf(" (%s dropped: constant)",
+                                         paste(intersect(tl, .const), collapse = ", ")))
+    }
+    sp
+  })
+  specs <- specs[!vapply(specs, is.null, logical(1))]
+  # Dropping a constant term can make one model identical to another; keep one.
+  specs <- specs[!duplicated(vapply(specs,
+             function(sp) paste(deparse(sp[[2]]), sp[[3]]), character(1)))]
+}
 
 # When every haplotype had a contig length the two species sets coincide and M0s
 # is just M0 refitted on the same data, so drop it rather than report the same
@@ -368,7 +416,7 @@ p_coef <- ggplot2::ggplot(inv_rows,
   ggplot2::theme_classic(base_size = 12) +
   ggplot2::theme(plot.title = ggplot2::element_text(face = "bold"),
                  plot.subtitle = ggplot2::element_text(size = 10, colour = "grey20"))
-save_fig("fig1f_covariate_check_coefficients.svg", p_coef, width = 6.5,
+save_fig(sprintf("fig1f_covariate_check%s_coefficients.svg", .tag), p_coef, width = 6.5,
          height = 4, units = "in", dpi = 96)
 
 # ---- phylogenetic signal in log inversion count -----------------------------
