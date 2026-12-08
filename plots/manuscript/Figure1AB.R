@@ -41,6 +41,49 @@ all_species_data[all_species_data$VertClass=="birds",]$bird<-TRUE
 all_species_data<-all_species_data[all_species_data$IGH_AnnotationLevel<2,]
 all_species_data<-all_species_data[all_species_data$VertClass %in% c("reptiles","mammals","birds"),]
 
+# ---- bird MinDir comes from this repo, not from the fixed input --------------
+# The input's bird IGH_MinDir carries the gene caller's strand mirroring: nearly
+# every IGH V gene is called twice, once per strand, which pins a majority-strand
+# fraction against its own 0.5 floor. In this file the near-floor values occur in
+# bird IGH and nowhere else -- bird IGL, mammals and reptiles all sit near 1.0 --
+# which is exactly where the mirroring is (IGH 62.7% of positions, IGL 1.8%). So
+# the published contrast between birds and other vertebrates is at least partly
+# an artefact of the bird annotation.
+#
+# The mammal and reptile rows stay as they are: they are the comparison, they are
+# not mirrored, and nothing in this repo could recompute them. Only the bird rows
+# are replaced, with the de-mirrored per-species MinDir that the MinDir butterfly
+# figure draws (species_mindir() in plots/_dataset.R is the shared aggregation, so
+# the two figures cannot disagree).
+#
+# Bird species we have no de-mirrored value for are dropped rather than left on
+# the old numbers: a panel mixing corrected and uncorrected birds would be worse
+# than one with fewer birds in it. See docs/demirrored_reproduction.md.
+if (DEMIRRORED) {
+  .bm <- species_mindir()
+  .key <- tolower(gsub(" ", "_", all_species_data$LatinName))
+  .idx <- match(.key, .bm$LatinName)
+  .is_bird <- all_species_data$VertClass == "birds"
+
+  .n_bird  <- sum(.is_bird)
+  .matched <- .is_bird & !is.na(.idx)
+  all_species_data$IGH_MinDir[.matched] <- .bm$IGH_MinDir[.idx[.matched]]
+  all_species_data$IGL_MinDir[.matched] <- .bm$IGL_MinDir[.idx[.matched]]
+
+  .drop <- .is_bird & is.na(.idx)
+  if (any(.drop)) {
+    message(sprintf("[fig1ab] dropping %d bird species with no de-mirrored MinDir: %s",
+                    sum(.drop),
+                    paste(head(all_species_data$LatinName[.drop], 6), collapse = ", ")))
+  }
+  all_species_data <- all_species_data[!.drop, ]
+  message(sprintf("[fig1ab] bird MinDir replaced for %d of %d birds (de-mirrored); %d mammals/reptiles untouched",
+                  sum(.matched), .n_bird, sum(!.is_bird[!.drop])))
+  message(sprintf("[fig1ab] bird IGH_MinDir median %.3f, IGL_MinDir median %.3f",
+                  median(all_species_data$IGH_MinDir[all_species_data$VertClass == "birds"], na.rm = TRUE),
+                  median(all_species_data$IGL_MinDir[all_species_data$VertClass == "birds"], na.rm = TRUE)))
+}
+
 ggplot(all_species_data, aes(x = IGH_TotalLength / 1e6)) +
   geom_histogram(bins = 100) +
   labs(

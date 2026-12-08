@@ -472,7 +472,7 @@ pA <- ggplot(dA[!is.na(dens)], aes(zone2, dens)) +
   scale_fill_manual(values = LOC_COL, guide = "none") +
   labs(x = NULL, y = "distinct CBEs per 10 kb",
        title = "A   CBE density by location",
-       subtitle = "dashed line = that assembly's genome background") +
+       subtitle = "dashed line = genome background") +
   simple_t + theme(axis.text.x = element_text(size = 7.5))
 
 # ---- B. boundary enrichment ------------------------------------------------
@@ -494,10 +494,7 @@ pB <- ggplot(dBm, aes(a, n, fill = what)) +
                                "expected if uniform" = "grey70")) +
   labs(x = NULL, y = expression("CBEs within "%+-%" 2 kb"),
        title = "B   CBEs at the inversion-rich and V/D boundaries",
-       subtitle = sprintf(paste("no anchor survives correction for %d tests",
-                                "(Bonferroni α = %.4f; smallest p = %.3f)"),
-                          nrow(benr), 0.05 / nrow(benr),
-                          min(benr$pois_p, na.rm = TRUE))) +
+       subtitle = sprintf("nothing survives correction for %d tests", nrow(benr))) +
   simple_t + theme(axis.text.x = element_text(size = 8, angle = 30, hjust = 1))
 
 # Orientation and the V-array edge test are no longer drawn: neither is
@@ -536,30 +533,76 @@ pD <- ggplot(dD[!is.na(rate)], aes(zone3, rate)) +
   facet_grid(locus ~ sp) +
   labs(x = NULL, y = "DIVAC-like windows per Mb",
        title = "C   DIVAC-like elements by location",
-       subtitle = paste("window of 1.9 kb carrying \u2265 4 of E-box / MEF2 / NF-\u03BAB /",
-                        "Ets / IRF; dashed line = genome background")) +
+       subtitle = "dashed line = genome background") +
   simple_t + theme(axis.text.x = element_text(size = 8))
 
 # counts inside the loci themselves, which is what the headline is about
 inloc <- cu[zone2 %in% ZONES[2:3]]
-n_igh <- nrow(inloc[locus == "IGH"]); n_igl <- nrow(inloc[locus == "IGL"])
-r_igh <- range(inloc[locus == "IGH", .N, by = species]$N)
-r_igl <- range(inloc[locus == "IGL", .N, by = species]$N)
 f2 <- (pA / pB / pD) +
   plot_annotation(
     title = "No concentration of CTCF or DIVAC elements at the avian IG loci",
-    subtitle = sprintf(paste("JASPAR matrices at p ≤ 1e-4, each locus ± 100 kb, five",
-                             "species; CBEs are distinct 19-mers.",
-                             "\nThe loci themselves hold %d CBEs in IGH (%d-%d per",
-                             "species) and %d in IGL (%d-%d), at or below each",
-                             "assembly's own genome background.",
-                             "\nOrientation and within-array position are in",
-                             "cbe_summary.txt: neither is significant, and on these",
-                             "counts neither is testable per locus."),
-                      n_igh, r_igh[1], r_igh[2], n_igl, r_igl[1], r_igl[2]),
-    theme = theme(plot.title = element_text(face = "bold", size = 13),
-                  plot.subtitle = element_text(size = 10, colour = "grey30")))
+    theme = theme(plot.title = element_text(face = "bold", size = 13)))
 
 ggsave(file.path(FIG_DIR, "cbe_quantitative.svg"), f2, width = 12, height = 10.5)
 ggsave(file.path(FIG_DIR, "cbe_quantitative.png"), f2, width = 12, height = 10.5, dpi = 170)
 message("figures written")
+
+# ===========================================================================
+# FIGURE 3  --  the red-winged blackbird on its own
+#
+# The single clearest case: the most inversion-dense IGH in the panel is also
+# the most CBE-poor. Drawn separately because it is the example the response
+# letter leans on, and it needs the inversion track to make the point.
+# ===========================================================================
+BB <- "RedWinged_Blackbird"
+bb_bins <- bins[species == BB]
+bb_hits <- ctcf_u[species == BB]
+bb_map  <- mp[species == BB]
+
+if (nrow(bb_bins)) {
+  bb_bins[, kb := (bin_locus_start + bin_locus_end) / 2000]
+  bb_bins[, inv_frac := inv_bp / (bin_locus_end - bin_locus_start)]
+  # label each facet with its own counts
+  bb_lab <- merge(
+    bb_map[, .(locus, locus_bp)],
+    merge(region[species == BB & motif == CTCF_MODEL & zone == "locus",
+                 .(locus, n = n_distinct_sites, dens = distinct_per_10kb)],
+          region[species == BB & motif == CTCF_MODEL & zone == "null_genome_windows",
+                 .(locus, bg = distinct_per_10kb)], by = "locus"),
+    by = "locus")
+  bb_lab <- merge(bb_lab, arms[species == BB, .(locus, n_inv_pairs)], by = "locus")
+  bb_lab[, lab := sprintf("%d inverted repeat pairs over %.0f kb  ·  %d CBEs (%.2f per 10 kb vs %.1f genome-wide)",
+                          n_inv_pairs, locus_bp / 1000, n, dens, bg)]
+
+  f3 <- ggplot() +
+    geom_area(data = bb_bins, aes(kb, inv_frac * 2.2 - 1.3),
+              fill = "#cfe0ee", colour = NA) +
+    geom_hline(yintercept = -1.3, colour = "grey75", linewidth = .3) +
+    geom_rect(data = bb_map[is.finite(v_start)],
+              aes(xmin = v_start / 1000, xmax = v_end / 1000, ymin = -0.17, ymax = 0.17),
+              fill = "grey55") +
+    geom_hline(yintercept = 0, colour = "grey75", linewidth = .3) +
+    geom_segment(data = bb_hits,
+                 aes(x = locus_rel / 1000, xend = locus_rel / 1000,
+                     y = ifelse(strand == "+", 0.17, -0.17),
+                     yend = ifelse(strand == "+", 1.0, -1.0)),
+                 colour = CBE_COL, linewidth = .7) +
+    geom_point(data = bb_map[is.finite(j_pos)], aes(x = j_pos / 1000, y = 0),
+               shape = 23, size = 2.8, fill = "#1b9e9e", colour = "grey20", stroke = .4) +
+    geom_text(data = bb_lab, aes(x = -Inf, y = 1.22, label = lab),
+              hjust = -0.02, size = 3, colour = "grey25") +
+    facet_wrap(~ locus, ncol = 1, scales = "free_x") +
+    scale_y_continuous(limits = c(-1.45, 1.4), breaks = NULL) +
+    labs(x = "position along the locus (kb)", y = NULL,
+         title = "Red-winged blackbird: the most inversion-dense IGH in the panel is the most CBE-poor",
+         subtitle = paste("Pale area = inverted-repeat coverage per 2 kb bin.",
+                          "Ticks = CBEs (up = + strand, down = −).",
+                          "\nGrey bar = V array, teal diamond = J gene.")) +
+    simple_t +
+    theme(panel.grid.major.y = element_blank(),
+          strip.text = element_text(face = "bold", size = 11))
+
+  ggsave(file.path(FIG_DIR, "cbe_blackbird.svg"), f3, width = 11, height = 5.6)
+  ggsave(file.path(FIG_DIR, "cbe_blackbird.png"), f3, width = 11, height = 5.6, dpi = 190)
+  message("blackbird figure written")
+}

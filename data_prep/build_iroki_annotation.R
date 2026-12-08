@@ -23,18 +23,24 @@ suppressPackageStartupMessages({
 
 INPUT_DIR <- "/local/storage/kav67/clean_birds"
 SUFFIX    <- ""
+# Which V gene count column of the VGP table to draw as bar 2 and rank contigs on.
+# "NumV_demirrored" also switches the %-on-+-strand bar to the de-mirrored gene
+# files, since counting both halves of every mirrored pair forces that bar to 50%.
+NUMV_COL  <- "NumV"
 
 .args <- commandArgs(trailingOnly = TRUE)
 .i <- 1L
 while (.i <= length(.args)) {
   .key <- .args[.i]
   if (.key %in% c("-h", "--help")) {
-    cat("Usage: build_iroki_annotation.R [-i INPUT_DIR] [--suffix _v2]\n"); quit(status = 0)
+    cat("Usage: build_iroki_annotation.R [-i INPUT_DIR] [--suffix _v2]",
+        "[--numv-col NumV_demirrored]\n"); quit(status = 0)
   }
   if (.i == length(.args)) stop("Missing value for argument: ", .key)
   .val <- .args[.i + 1L]
   if (.key %in% c("-i", "--input_dir")) INPUT_DIR <- .val
   else if (.key == "--suffix") SUFFIX <- .val
+  else if (.key == "--numv-col") NUMV_COL <- .val
   else stop("Unknown argument: ", .key)
   .i <- .i + 2L
 }
@@ -49,6 +55,18 @@ for (f in c(tree_file, vgp_file, inv_file)) {
 
 tree      <- read.tree(tree_file)
 vgp_table <- fread(vgp_file)
+if (!NUMV_COL %in% names(vgp_table)) {
+  stop(vgp_file, " has no column '", NUMV_COL, "'")
+}
+# De-mirrored counts come with de-mirrored gene files; see
+# docs/demirrored_reproduction.md.
+DEMIRRORED <- identical(NUMV_COL, "NumV_demirrored")
+GENE_FILE  <- if (DEMIRRORED) {
+  "combined_genes_IGH_demirrored.txt"
+} else {
+  "combined_genes_IGH_clean.txt"
+}
+message(sprintf("V gene count column: %s   strand from: %s", NUMV_COL, GENE_FILE))
 inv       <- fread(inv_file)
 
 # ---- per-species inversion statistics ---------------------------------------
@@ -74,7 +92,8 @@ message(sprintf("Species with inversion stats and a tree tip: %d", nrow(species_
 
 # ---- one row per species, with locus length ---------------------------------
 one_per_species <- vgp_table %>%
-  group_by(LatinName) %>% slice_max(NumV, n = 1, with_ties = FALSE) %>% ungroup() %>%
+  group_by(LatinName) %>%
+  slice_max(.data[[NUMV_COL]], n = 1, with_ties = FALSE) %>% ungroup() %>%
   inner_join(species_stats, by = "LatinName") %>%
   mutate(Length = total_seq_length)
 
@@ -92,7 +111,7 @@ for (ctg in names(LENGTH_FIXES)) {
 annotation_iroki <- one_per_species %>%
   transmute(name        = gsub(" ", "_", LatinName),
             bar1_height = -Length,
-            bar2_height = -NumV,
+            bar2_height = -.data[[NUMV_COL]],
             bar3_height = -avg_inv_len,
             bar4_height = -avg_num_inversions,
             bar5_height = -frac_genes_on_inv,
@@ -108,7 +127,7 @@ write_tsv(annotation_iroki, out1)
 # ---- six-bar table, with + strand percentage as bar 3 ------------------------
 strand_pct <- vapply(seq_len(nrow(one_per_species)), function(i) {
   r <- one_per_species[i, ]
-  f <- file.path(dir, r$Order, r$Species, r$Haplotype, "combined_genes_IGH_clean.txt")
+  f <- file.path(dir, r$Order, r$Species, r$Haplotype, GENE_FILE)
   if (!file.exists(f)) return(NA_real_)
   g <- suppressWarnings(read_tsv(f, show_col_types = FALSE))
   g <- g[g$Contig == r$Contig, ]

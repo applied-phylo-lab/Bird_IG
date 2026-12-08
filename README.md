@@ -75,6 +75,12 @@ have several rows**. Aggregate accordingly.
 > `population_v_tree.py`'s `--min-ig-bits` for the filter. The phylolm fits
 > below still use the unverified counts.
 
+> **Caution on strand.** The IGH V caller writes nearly every gene twice, once per
+> strand. `NumV` is the mirrored call count, so IGH gene counts are roughly doubled
+> and MinDir is pinned near 0.5 by construction. See
+> [docs/demirrored_reproduction.md](docs/demirrored_reproduction.md) for what to
+> re-run, what not to, and why `NumV` must never be overwritten in place.
+
 `d_genes` is kept but off by default: the upstream `IGHD.csv` files became a
 threshold-swept candidate list, so the counts aren't meaningful until a calling
 threshold is agreed. The old output is in `{INPUT_DIR}/old_unused/`.
@@ -160,7 +166,7 @@ within_species_inversions/          Within-species comparison
 manhattan_plot_inversion_coverage/  Window summaries for the manhattan figure
 chromatin_boundaries/  CTCF / DIVAC motif scan of the loci and their flanks (reviewer check)
 read_support/          HiFi read support for inversion calls (IGV-like figure)
-repeat_alignment/      Inverted repeat arms aligned base by base, with their V genes
+repeat_alignment/      Inverted repeats: zoomed dot plot, readable bases, V gene identities
 sex_check/             Self-contained ZW read-depth check
 daniel_bird_scripts/   Collaborator scripts (read-only)
 figures/v1/  figures/v2/            Rendered figures per dataset version

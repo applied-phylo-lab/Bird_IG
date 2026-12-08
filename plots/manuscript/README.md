@@ -7,7 +7,7 @@ exploratory.
 |--------|-------|
 | `Figure1AB.R` | `Figure1AB_resized.svg`, `Figure1_contig_len{,_green}.svg`, `IGL_histograms{,_green}.svg`, `IGH_IGL_contig_strand.svg` |
 | `figure_1c.R` | `Figure1C{_cov-<covariates>}{_completeloci}.svg` — avg inversion length \| V genes in inversion region \| phylolm scatter |
-| `mindir_tree.R` | `mindir_tree_current_weighted.svg` — the butterfly |
+| `mindir_tree.R` | `mindir_tree_{current,legacy,demirrored,legacy_demirrored}_weighted.svg` — the butterfly; the `*demirrored` settings remove the IGH strand mirroring, see below |
 | `manhattan_plot.R` | `manhattan_inversions_bHaeMex1{,_IGL}.svg`, `manhattan_covered_fraction_bHaeMex1.svg`, `manhattan_inversions_bPasDom1{,_marked}.svg`, `manhattan_covered_fraction_bPasDom1.svg`, `manhattan_inversions_bBucCla1{,_marked,_hp}.svg`, `manhattan_covered_fraction_bBucCla1.svg`, `hp_vs_inversions_bBucCla1.svg`, `chrom_size_hp_bBucCla1.svg`, `chrom_hp_inversions_bBucCla1.svg` |
 | `hairpin_identity.R` | `hairpin.svg`, `hairpin_all_windows.svg` |
 | `rss_position_oriented.R` | `IGH_IGL_RSS_pos_oriented.svg` |
@@ -16,6 +16,16 @@ exploratory.
 17 figures per dataset version; a clean run of all six exits 0 for both v1 and v2.
 The revision uses **v2** (`DATASET <- "v2"` in `plots/_dataset.R`); `figures/v2/`
 holds a complete set, including both manhattan panels.
+
+**`figures/manuscript_december/`** is the December revision set: the same v2
+dataset re-rendered on the de-mirrored V gene calls (`DEMIRRORED <- TRUE`, also
+in `_dataset.R`). 24 figures, all six scripts exit 0. Filenames match `figures/v2/`
+one for one, so the two folders diff directly. Send a run somewhere other than
+`figures/{DATASET}/` with the environment variable:
+
+```bash
+BIRD_IG_FIG_SUBDIR=manuscript_december Rscript plots/manuscript/figure_1c.R
+```
 
 Plus the PatchWorkPlot dot plots, chiefly `{INPUT_DIR}/patchworkplot/plots_fig1c/`
 (house finch, tawny owl, European golden plover, chicken, ostrich).
@@ -405,8 +415,9 @@ near-duplicate per panel.
   only their numbers change; `Figure1AB.R`, `manhattan_plot.R` and
   `hairpin_identity.R` source it for `save_fig()` alone and their content is
   identical across versions.
-- **`mindir_tree.R`** — `GENE_LIST` (`current` / `legacy`) and `AGGREGATION`
-  (`weighted` / `mean` / `pooled` / `min_genes`). **`current` + `weighted` is what
+- **`mindir_tree.R`** — `GENE_LIST` (`current` / `legacy`), `AGGREGATION`
+  (`weighted` / `mean` / `pooled` / `min_genes`) and `ORDER_LABELS`
+  (`taxonomic` / `informal`). **`current` + `weighted` + `taxonomic` is what
   the pipeline runs**; the rest stay available for comparison and the choice is
   recorded in the output filename.
 
@@ -415,6 +426,47 @@ carrying one gene scores 1.0 by construction (40 of 904 contigs). Weighting by
 gene count stops those outvoting real loci, and cuts the worst legacy-vs-current
 discrepancy from 0.33 to 0.07 — which makes the choice of gene list close to
 cosmetic.
+
+`ORDER_LABELS` controls the clade names. `taxonomic` reads `TaxOrder` from
+`species_annotation_summary.tsv` (Linnaean orders; covers all 123 tips, so all
+28 orders are labelled). `informal` reproduces the submitted figure from the
+VGP table's `Order` column — English group names that are not taxonomic orders:
+`MiscBirds` lumps ~30 species across 20 orders and so goes unlabelled, and
+`Songbirds` / `Suboscines` are suborders of Passeriformes. Reviewer asked for
+consistent naming, so the revision uses `taxonomic`.
+
+### The two marked clades
+
+The figure bands the two clades where IGL loses its orientation bias, each defined by
+taxonomy rather than by a hardcoded tip list, and each checked at run time to be
+monophyletic **and** exclusive on the tree before it is drawn:
+
+| clade | definition | species on tree | IGL MinDir |
+|-------|-----------|-----------------|-----------|
+| Galliformes | `TaxOrder == "Galliformes"` | *Lagopus muta*, *Tetrao urogallus*, *Gallus gallus* | 0.533–0.608 |
+| Daedalornithes | `Family ∈ {Aegothelidae, Hemiprocnidae, Apodidae, Trochilidae}` | *Hemiprocne comata*, *Aegotheles albertisi*, *Calypte anna* | 0.625–0.778 |
+
+The two sit either side of the Galloanserae/Neoaves split, so the losses are
+independent.
+
+**Daedalornithes, not Strisores.** Daedalornithes (Sangster 2005, *Zootaxa*
+799:1–6) is the crown clade Aegothelidae + Apodiformes — owlet-nightjars,
+treeswifts, swifts and hummingbirds. The other three strisorean lineages in the
+dataset fall outside it and keep their bias: *Podargus strigoides* 1.000,
+*Caprimulgus europaeus* 1.000, *Nyctibius grandis* 0.957. Marking "Strisores"
+would therefore assert a loss in three species that do not show one. Branching
+order after Chen, White & Field 2019 (*Diversity* 11:143): Caprimulgidae, then
+(Steatornithidae + Nyctibiidae), then Podargidae, then Daedalornithes.
+`TaxOrder` uses `Caprimulgiformes` in the broad BirdLife/AVONET sense (= the
+whole of Strisores), which is why the order label reads Caprimulgiformes and
+Daedalornithes is drawn as a clade nested inside it.
+
+Eight further species in `gene_list.csv` support both marks but cannot appear:
+they are in neither `IGH_VGP_table_v2.tsv` nor `species_annotation_summary.tsv`,
+so they have no tree tip. Apodiformes — Common Swift 0.683, Tourmaline Sunangel
+0.679, Allen's Hummingbird 0.750, Long-tailed Hermit 0.800; Galliformes —
+California Quail 0.563, King Quail 0.565, Mountain Quail 0.652, IMGT chicken
+0.633. They belong in the text, not the figure.
 
 ## Saving figures
 
@@ -533,3 +585,103 @@ so those two glyphs are dropped from the unattended SVG. The published figures
 are hand-exported from RStudio, where they render, so this only affects the
 reproduction check — but it does mean `figures/*/Figure1C*.svg` is missing its
 Greek letters.
+
+
+## The de-mirrored figure set
+
+`DEMIRRORED <- TRUE` in `plots/_dataset.R` is the single switch. It redirects
+four things at once, and `FALSE` restores the submitted behaviour exactly:
+
+| | `FALSE` | `TRUE` |
+|---|---|---|
+| `GENE_LIST_FILE` | `gene_list-igl_h3_n7.csv` | `strand_mirroring_h3n7_genes.csv` |
+| `NUMV_COL` | `NumV` | `NumV_demirrored` |
+| `TREE_FILE` / `VGP_TABLE` | `*_v2` | `*_v2_demirrored` |
+| iroki annotation | `annotation_iroki_strand_v2.tsv` | `..._v2_demirrored.tsv` |
+
+The two gene lists are **de-mirrored twins of each other**, not different lists:
+`scan_strand_mirroring.py` built the second from the first. That matters, because
+the `igl_h3_n7` suffix records the IGL RSS calling thresholds and IGL RSS
+detection differs 2.3-fold from `gene_list.csv` — keeping the lineage fixed means
+`DEMIRRORED` changes one thing only. `mindir_tree.R`'s own `GENE_LIST` switch
+keeps the pair selectable by hand (`legacy` ↔ `legacy_demirrored`).
+
+### What moved
+
+| | submitted (v2) | de-mirrored |
+|---|---|---|
+| phylolm `NumV ~ num_inversions` | β 0.506 ± 0.036, R² 0.632, n=114 | **β 0.534 ± 0.034, R² 0.692, n=112** |
+| Figure 1C %-on-+-strand bar | 49.3% ± 5.6 (14–65) | 45.6% ± 11.7 (6–83) |
+| IGH MinDir, per species | median 0.515 | median 0.560 |
+| IGL MinDir, per species | median 1.000 | median 1.000 |
+
+**The headline result survives.** β barely moves and R² improves — de-mirroring
+removes noise from the response, it does not remove the relationship. Both fits
+above are `COMPLETE_LOCI_ONLY = TRUE`, which is why n is 114 rather than 123.
+
+The strand bar is the clearest single illustration of the artefact: before
+de-mirroring it has almost no variance, because counting both halves of every
+mirrored pair forces every species towards 50%.
+
+### Figure 1B now uses our own bird MinDir
+
+`Figure1AB.R` reads `all_species_stats_pruned_12052025.csv`, a fixed
+cross-vertebrate input this repo cannot regenerate. Its bird IGH MinDir carries
+the mirroring: in that file the near-floor values occur in **bird IGH and nowhere
+else** (birds IGH mean 0.616; bird IGL 0.959, mammals 0.978, reptiles 0.958),
+which is exactly where the mirroring is.
+
+So the bird rows are now replaced in-script with `species_mindir()`, the shared
+aggregation in `_dataset.R` that the MinDir butterfly also uses — the two figures
+cannot disagree. **Mammals and reptiles are left exactly as they were**: they are
+the comparison, they are not mirrored, and nothing here could recompute them.
+
+116 of 131 birds match; the other 15 are **dropped**, not left on the old numbers,
+since a panel mixing corrected and uncorrected birds would be worse than one with
+fewer birds. Bird IGH MinDir median lands at 0.568 against ~1.000 for mammals and
+reptiles, so the contrast holds — narrower than the submitted 0.588 vs 1.000, but
+the same claim.
+
+## MinDir and the IGH strand mirroring
+
+`mindir_tree.R` grew two more `GENE_LIST` settings, **`demirrored`** and
+**`legacy_demirrored`**, reading the de-mirrored twins of `gene_list.csv` and
+`gene_list-igl_h3_n7.csv` from `repeat_alignment/scan_strand_mirroring.py`.
+`legacy_demirrored` is the revision default: same calls and same RSS thresholds
+as the manuscript figure, mirrors collapsed and nothing else changed.
+
+The gene caller writes nearly every IGH V gene **twice, once per strand**:
+62.7% of IGH gene positions are built from two overlapping calls, and every
+single one of those carries one `+` and one `-`. MinDir is a majority-strand
+fraction, so counting both halves of every gene holds it against its own 0.5
+floor. The de-mirrored table keeps one call per gene, choosing the orientation
+that is homologous to the locus's certain V genes — a DNA-level test, so
+truncated and frameshifted **pseudogene** donors still count.
+
+What changes, per species, weighted aggregation, v2:
+
+| | current | de-mirrored |
+| --- | --- | --- |
+| **IGH** median (range) | 0.515 (0.500–0.776) | 0.555 (0.500–1.000) |
+| **IGL** median (range) | 1.000 (0.533–1.000) | 1.000 (0.517–1.000) |
+
+**IGL barely moves** — it is only 1.8% mirrored, and the TR loci not at all, so
+the mirroring is an IGH problem. The clade marks survive: Daedalornithes IGL
+MinDir 0.587–0.818 against Great Potoo 1.000 and Tawny Frogmouth 1.000, so the
+"IGL orientation bias lost" claim reads the same as before.
+
+**IGH moves a lot**, and the honest reading is that bird IGH V genes really are
+close to an even orientation split while IGL is strongly biased — which the
+current figure cannot show, because the mirroring pins IGH near 0.5 whatever
+the truth is.
+
+Two caveats before this goes in the manuscript:
+
+- De-mirroring costs genes: a median of 32 IGH genes kept per species from 64
+  calls, and 12 species drop below 10 genes, where a majority-strand fraction
+  is noise. Filter or weight before reading the extremes — one species scores
+  1.000 off a single gene.
+- The orientation test is a heuristic (k-mer homology to motif-seeded V genes),
+  not a validated caller. It agrees with an independent check — genes paired
+  across an inverted repeat must read opposite ways, and 19 of 19 do — but it
+  has no ground truth behind it.

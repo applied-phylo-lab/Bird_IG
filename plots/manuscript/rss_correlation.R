@@ -42,11 +42,21 @@ input_dir <- paste0(INPUT_DIR, "/")
 #
 # h3_n7 is the surviving member of the same family as the original h2_n6, so it is
 # the default. gene_list.csv is selectable for comparison.
+#
+# GENE_LIST and DEMIRRORED (set in _dataset.R) are orthogonal: GENE_LIST picks the
+# IGL RSS calling thresholds, DEMIRRORED picks whether the IGH strand mirroring has
+# been collapsed. Each gene list has a de-mirrored twin built by
+# repeat_alignment/scan_strand_mirroring.py from that same list, so switching
+# DEMIRRORED changes one thing only. This matters here: a mirrored pair carries an
+# RSS on one member and not the other, so de-mirroring changes both RSS presence
+# and RSS orientation.
 GENE_LIST <- "igl_h3_n7"     # "igl_h3_n7" (relaxed IGL RSS calling) or "default"
 
 gene_list_path <- file.path(input_dir, switch(GENE_LIST,
-  igl_h3_n7 = "gene_list-igl_h3_n7.csv",
-  default   = "gene_list.csv",
+  igl_h3_n7 = if (DEMIRRORED) "strand_mirroring_h3n7_genes.csv"
+              else            "gene_list-igl_h3_n7.csv",
+  default   = if (DEMIRRORED) "strand_mirroring_all_genes.csv"
+              else            "gene_list.csv",
   stop("GENE_LIST must be 'igl_h3_n7' or 'default', got: ", GENE_LIST)))
 if (!file.exists(gene_list_path)) stop("gene list not found: ", gene_list_path)
 message(sprintf("[rss] gene list: %s", basename(gene_list_path)))

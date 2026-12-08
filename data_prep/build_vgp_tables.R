@@ -9,9 +9,15 @@
 #   IGH_table.tsv      IGH, highest-NumV contig per HAPLOTYPE (no LatinName)
 #   vgp_birds.nwk      VGP tree pruned to species present in the data
 #
+# --numv-col picks which count column filters and ranks (NumV, or
+# NumV_demirrored once create_summary_tables_clean.R --demirrored has written
+# it). The de-mirrored run drops species that fall under MIN_NUMV once the
+# mirrored duplicates are gone, so give it its own --suffix.
+#
 # Usage:
 #   Rscript data_prep/build_vgp_tables.R [-i INPUT_DIR] [--vgp-tree NWK]
 #                                        [--vgp-table TSV] [--overrides CSV]
+#                                        [--numv-col NumV_demirrored]
 #
 # Split out of the interactive overview_features.R: that file interleaved these
 # three outputs with ggtree exploration, so the tables could not be rebuilt
@@ -34,6 +40,15 @@ OVERRIDES <- NULL
 # came from silently reading IGH_filtered_table.tsv instead. Both are explicit now.
 PRIMARY_ONLY <- TRUE
 MIN_NUMV     <- 2
+# Which V gene count column of summary_features.csv to filter and rank on.
+# "NumV"            the raw call count -- what the manuscript was built on, but
+#                   the IGH caller mirrors nearly every gene so it is roughly
+#                   double the real count, and unevenly so.
+# "NumV_demirrored" the collapsed count, written by
+#                   create_summary_tables_clean.R --demirrored.
+# Build the de-mirrored tables under their own --suffix; this changes which
+# species survive MIN_NUMV, so it must not overwrite the v2 set.
+NUMV_COL     <- "NumV"
 # Suffix on the three output filenames, so an updated dataset can be built
 # alongside the frozen manuscript one instead of overwriting it.
 # "" -> vgp_birds.nwk ; "_v2" -> vgp_birds_v2.nwk
@@ -46,7 +61,8 @@ while (.i <= length(.args)) {
   if (.key %in% c("-h", "--help")) {
     cat("Usage: build_vgp_tables.R [-i INPUT_DIR] [--vgp-tree NWK]",
         "[--vgp-table TSV] [--overrides CSV] [--min-numv N]",
-        "[--all-haplotypes] [--suffix _v2]\n"); quit(status = 0)
+        "[--all-haplotypes] [--suffix _v2] [--numv-col NumV_demirrored]\n")
+    quit(status = 0)
   }
   if (.i == length(.args)) stop("Missing value for argument: ", .key)
   .val <- .args[.i + 1L]
@@ -56,6 +72,7 @@ while (.i <= length(.args)) {
   else if (.key == "--overrides") OVERRIDES <- .val
   else if (.key == "--min-numv") MIN_NUMV <- as.integer(.val)
   else if (.key == "--suffix") SUFFIX <- .val
+  else if (.key == "--numv-col") NUMV_COL <- .val
   else if (.key == "--all-haplotypes") { PRIMARY_ONLY <- FALSE; .i <- .i - 1L }
   else stop("Unknown argument: ", .key)
   .i <- .i + 2L
@@ -67,6 +84,13 @@ for (f in c(file.path(dir, "summary_features.csv"), VGP_TREE, VGP_TABLE)) {
 }
 
 summary_table <- fread(file.path(dir, "summary_features.csv"))
+if (!NUMV_COL %in% names(summary_table)) {
+  stop("summary_features.csv has no column '", NUMV_COL, "'. Columns: ",
+       paste(names(summary_table), collapse = ", "),
+       if (NUMV_COL == "NumV_demirrored")
+         "\nAdd it with: create_summary_tables_clean.R --demirrored" else "")
+}
+message(sprintf("V gene count column: %s", NUMV_COL))
 VGP_tree <- read.tree(VGP_TREE)
 VGP_data <- fread(VGP_TABLE)
 
@@ -155,9 +179,11 @@ n_before <- nrow(summary_table_curated)
 if (PRIMARY_ONLY) {
   summary_table_curated <- summary_table_curated %>% filter(!str_detect(Haplotype, "_alt$"))
 }
-summary_table_curated <- summary_table_curated %>% filter(NumV > MIN_NUMV)
-message(sprintf("Curated rows: %d -> %d (primary_only=%s, NumV > %d)",
-                n_before, nrow(summary_table_curated), PRIMARY_ONLY, MIN_NUMV))
+summary_table_curated <- summary_table_curated %>%
+  filter(.data[[NUMV_COL]] > MIN_NUMV)
+message(sprintf("Curated rows: %d -> %d (primary_only=%s, %s > %d)",
+                n_before, nrow(summary_table_curated), PRIMARY_ONLY,
+                NUMV_COL, MIN_NUMV))
 
 # ---- 4. prune the tree to species we have data for ---------------------------
 tips_to_keep <- intersect(VGP_tree$tip.label, summary_table_curated$LatinName)
@@ -176,13 +202,15 @@ sub_tree_pruned <- drop.tip(sub_tree, setdiff(sub_tree$tip.label, tips_in_data))
 # analyses join against, so it must stay one-row-per-species.
 summary_table_IGH <- summary_table_curated %>%
   filter(Locus == "IGH") %>%
-  group_by(LatinName) %>% slice_max(order_by = NumV, n = 1, with_ties = FALSE) %>%
+  group_by(LatinName) %>%
+  slice_max(order_by = .data[[NUMV_COL]], n = 1, with_ties = FALSE) %>%
   ungroup()
 
 # One row per haplotype, no LatinName -- includes species absent from the tree.
 summary_table_IGH_all <- summary_table %>%
   filter(Locus == "IGH") %>%
-  group_by(Haplotype) %>% slice_max(order_by = NumV, n = 1, with_ties = FALSE) %>%
+  group_by(Haplotype) %>%
+  slice_max(order_by = .data[[NUMV_COL]], n = 1, with_ties = FALSE) %>%
   ungroup()
 
 out_vgp  <- file.path(dir, sprintf("IGH_VGP_table%s.tsv", SUFFIX))

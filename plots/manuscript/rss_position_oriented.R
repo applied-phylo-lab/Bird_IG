@@ -26,7 +26,16 @@ input_dir      <- paste0(INPUT_DIR, "/")
 # figure. The "igl_hN_nM" suffix records the IGL RSS calling thresholds, and IGL
 # RSS detection differs 2.3-fold between this file and gene_list.csv -- the two
 # panels of one figure must not come from different thresholds.
-gene_list_path <- file.path(input_dir, "gene_list-igl_h3_n7.csv")
+# DEMIRRORED (set in _dataset.R) selects the de-mirrored twin of the same list,
+# built from it by repeat_alignment/scan_strand_mirroring.py. Every V strand in
+# this script -- the D-gene orientation test, the majority-strand test, and the
+# +/- split panels -- reads off that column, so this switch matters more here
+# than anywhere else in the figure set.
+gene_list_path <- file.path(input_dir,
+  if (DEMIRRORED) "strand_mirroring_h3n7_genes.csv"
+  else            "gene_list-igl_h3_n7.csv")
+if (!file.exists(gene_list_path)) stop("gene list not found: ", gene_list_path)
+message(sprintf("[rss_pos] gene list: %s", basename(gene_list_path)))
 
 # Minimum fraction that must agree on one side to call orientation.
 # Applied to both IGH (D-gene location) and IGL (majority strand).

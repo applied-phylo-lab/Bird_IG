@@ -57,7 +57,7 @@ if (!all(PHYLO_COVARIATES %in% .allowed_cov))
 # Six-bar table from data_prep/build_iroki_annotation.R. The five-bar
 # iroki_annotation.tsv has no strand column, so the strand panel needs this one.
 annotation_iroki <- fread(file.path(INPUT_DIR,
-                                    sprintf("annotation_iroki_strand%s.tsv", .suffix)))
+                                    sprintf("annotation_iroki_strand%s.tsv", TABLE_SUFFIX)))
 
 colnames(annotation_iroki) <- c("name", "locus_length", "V_number", "strand",
                                 "inversion_length", "inversion_number",
@@ -152,6 +152,17 @@ inv  <- fread(file.path(INPUT_DIR, "inversion_stats.tsv"))
 tree <- read.tree(TREE_FILE)
 setnames(inv, c("haplotype", "contig"), c("Haplotype", "Contig"))
 
+# NUMV_COL (from _dataset.R) picks the raw call count or the de-mirrored one. It
+# is aliased into NumV here, once, so the rest of the panel -- the model formula,
+# the axis labels, the reported beta -- is untouched by the choice. The raw count
+# counts both halves of every mirrored V gene pair, so it is roughly double the
+# real count and unevenly so (kept fraction 0.07-0.80 per haplotype), which is
+# why this is not just a change of intercept on the log scale.
+if (!NUMV_COL %in% names(vgp)) {
+  stop(VGP_TABLE, " has no column '", NUMV_COL, "'")
+}
+if (!identical(NUMV_COL, "NumV")) vgp[, NumV := get(NUMV_COL)]
+
 per_hap <- vgp %>%
   group_by(LatinName, Haplotype) %>% slice_max(NumV, n = 1, with_ties = FALSE) %>%
   ungroup() %>%
@@ -163,7 +174,8 @@ if (any(c("locus_frac_main") %in% PHYLO_COVARIATES) || COMPLETE_LOCI_ONLY) {
   .sf <- fread(file.path(INPUT_DIR, "summary_features.csv")) %>%
     filter(Locus == "IGH") %>%
     group_by(Order, Species, Haplotype) %>%
-    summarise(.tot = sum(NumV, na.rm = TRUE), .main = max(NumV, na.rm = TRUE),
+    summarise(.tot = sum(.data[[NUMV_COL]], na.rm = TRUE),
+              .main = max(.data[[NUMV_COL]], na.rm = TRUE),
               .groups = "drop") %>%
     mutate(locus_frac_main = ifelse(.tot > 0, .main / .tot, NA_real_)) %>%
     select(Order, Species, Haplotype, locus_frac_main)

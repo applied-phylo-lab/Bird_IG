@@ -13,7 +13,7 @@ in `workflow/rules/trees.smk`; everything else here is run by hand.
 | `tree_distance_rss.R` | IGH vs IGL distances, and RSS-bearing pairs vs all pairs | no |
 | `tree_plots.R` | Exploratory violins/scatters of the distance table | no |
 | `population_v_tree.py` | **Pooled** V gene tree across the individuals of one population, scoped to a dot plot config; drops calls with no Pfam Ig domain, then annotates RSS, the D-proximal V element and identical sequences shared between birds | no |
-| `plot_population_v_tree.R` | The population tree figure (fan layout, coloured by individual) plus the within-individual clustering statistics | no |
+| `plot_population_v_tree.R` | The population tree figure (fan layout, coloured by individual), the four-panel composite, and the within-individual clustering statistics | no |
 
 ## Population V gene tree
 
@@ -43,6 +43,120 @@ Rscript tree_analyses/plot_population_v_tree.R   # or source it in RStudio
 Figures land in `figures/population_v_tree/`; the statistics are printed and
 written next to the tree as `{label}_clustering_stats.txt`.
 
+`{label}_composite.svg` is the four-panel reviewer figure, and is what to send.
+Panels A–C are the species named by `DATASET`; panel D puts that species next to
+the other two and is identical in all three files. The composite carries no
+overall title — it goes in the figure caption:
+
+| panel | shows |
+|-------|-------|
+| A | the pooled tree, tips coloured by bird; inner ring = productive with an RSS / productive without / pseudogene, outer ring = sequence identical in another bird |
+| B | the V element at the D/J-proximal end aligned base by base across birds, everything matching the consensus flattened to grey |
+| C | V element counts by the same three classes, and locus span, for every bird in the panel |
+| D | all three scrub-jays on the same three measures — V elements identical in another bird, most widely shared sequence, distinct sequences |
+
+A, B and C name the species in their headings; their rows are one bird each but
+carry no sample ids, since the numbers mean nothing to a reader and cost the
+figure a lot of width. **B and C share a row order** — that of the D-proximal
+gene tree, not the alphabetical one — so a row is the same bird in both. B rules
+a thin line between birds so they can still be counted; it has to be a drawn
+line rather than a gap between tiles, because several birds are all gap at one
+end of the alignment and a gap-separated row would vanish there. RSS no longer gets its own ring of diamonds in A — the
+gene-class ring carries it.
+
+Panel D is one hue in three shades, ordered by how much sharing a species shows,
+so the panel reads as a gradient. Panel A drops the per-bird colour key — the
+tips stay coloured by bird, but the 13-15 entry legend was most of that panel's
+white space — and the composite's layout is nested rather than one grid, so that
+panel D's species names do not reserve a left gutter next to the round fan.
+
+**Why panel A is assembled by hand.** The fan implies a fixed aspect ratio, which
+puts `respect = TRUE` on the plot's gtable: the panel is sized by whichever
+dimension is shorter (here the height) and the leftover width has to go
+somewhere. A ggplot gtable keeps a null-width slot for the y axis on the *left*
+of the panel and a hard zero on the right, so all of it drained left and pushed
+the disc about 260 px right of centre. `plot.margin` does not touch this —
+patchwork ignores it for this plot, and zero and -65 pt render pixel for pixel
+the same — nor does the column width, nor `hexpand` (`geom_fruit` fixes the x
+scale itself). Mirroring the left slot on the right splits the leftover evenly,
+which both centres the disc and makes it 13% larger, at no cost in width.
+
+That is why `build_composite()` exists instead of one object handed to `ggsave`:
+`ggplotGrob()` measures strings with the *current* device's font metrics, so the
+grob has to be built with the output device already open or the legend keys
+overlap their labels. Each format opens its device, calls the builder and draws.
+
+Set `COMPOSITE <- FALSE` near the top to skip it and build only the three
+standalone figures.
+
+### Running it for more than one species
+
+`DATASETS` near the top of the R script holds one entry per population panel —
+currently Woodhouse's scrub-jay (13 birds), the Florida scrub-jay (14) and the
+Island scrub-jay (15). Add a species there rather than copying the script.
+`DATASET` picks which one gets panels A–C when the script is sourced in RStudio;
+from the shell it can be given as an argument instead, so all three figures come
+from the same file. `COMPARE` lists the species drawn in panel D — that
+panel only needs each species' `{label}_metadata.tsv`, so a species can be
+compared without its tree being rebuilt:
+
+```bash
+conda activate snakemake
+for SP in Florida_scrub_jay Island_scrub_jay; do
+  python tree_analyses/population_v_tree.py \
+    --dotplot-config /local/storage/kav67/within_species_updated/Songbirds/$SP/config.csv \
+    -o /local/storage/kav67/within_species_updated/Songbirds/$SP/population_v_tree \
+    --label ${SP}_IGH -c 32 --bootstrap 1000
+done
+
+conda activate bird_ig
+Rscript tree_analyses/plot_population_v_tree.R Woodhouse_scrub_jay
+Rscript tree_analyses/plot_population_v_tree.R Florida_scrub_jay
+Rscript tree_analyses/plot_population_v_tree.R Island_scrub_jay
+```
+
+The three sit at very different points. Woodhouse's scrub-jay carries 852 V
+elements of which 89% are a sequence no other bird has, and no sequence is found
+in more than 4 of the 13 birds; the Island scrub-jay carries 744 of which only
+23% are individual-specific, and 7% of its elements are a sequence every one of
+the 15 birds carries. The Florida scrub-jay sits between them. Locus span (panel
+C) follows: 26–107 kb in Woodhouse's, 31–43 kb on the island.
+
+**There are no J segment annotations in this dataset** — `gene_list.csv` is V
+only and D lives in per-haplotype `IGHD.csv` — so "the J-proximal V element"
+is reached through the D cluster, which is the same element: IGH runs V-D-J, so
+the V nearest D is the V nearest J.
+
+### Finding the D end when the D cluster does not
+
+A flanking D cluster sits 4.7-5.6 kb from the V array in a clean locus. Two
+things break that, and both are handled:
+
+- **The cluster is there but on the wrong side.** Woodhouse's 366494 had its D
+  called 47 kb from the nearest V, with the cluster 37 kb outside the refined
+  locus window altogether. `--max-vd-gap` (default 20000) refuses an anchor that
+  far out rather than ranking the array from the wrong end.
+- **No D cluster on the panel contig at all**, because the locus is split and D
+  sits on the sister contig. Four of the 13 Woodhouse's birds are like this.
+
+Both then fall back to **flank synteny** against the birds whose D cluster is
+trusted, reading the pairwise LASTZ alignments PatchWorkPlot already wrote
+(`--patchwork-dir`, default the `patchworkplot/` beside the dot plot config;
+`--no-synteny` turns it off). The V array itself gives no dot plot diagonal —
+every V hits every other V — so the vote counts only alignments that *start in a
+trusted bird's D-side flank* and asks which end of the query they land in. The
+unique sequence flanking the array is what carries the signal.
+
+It reproduces the known answer for 8 of the 9 Woodhouse's birds that have a
+flanking D cluster, and the one disagreement is 366494 — the bird whose D call
+is wrong. `--d-end 366494=high` would force it by hand; it is not needed, since
+`--max-vd-gap` already drops that anchor and synteny supplies the right end.
+
+`DEndSource` in the metadata says where each bird's D end came from: `D cluster`,
+`synteny` or `manual`. `VDGapBp` is filled only for `D cluster`, since the other
+two give an end, not a coordinate. After this, 13 of 13 Woodhouse's birds and
+14 of 14 Florida birds have a D-proximal element; Island already had 15 of 15.
+
 Four things to know about the inputs:
 
 - **V genes come from `gene_list.csv`**, not from `combined_genes_IGH.txt`, because
@@ -52,12 +166,11 @@ Four things to know about the inputs:
   them, at the cost of a messier alignment.
 - **Calls with no Ig domain are dropped** (`--no-ig-filter` keeps them). This is
   not a cosmetic filter; see the section below.
-- **The D-proximal V element needs the D cluster on the same contig.** `IGHD.csv`
-  labels each D candidate `upstream` / `v_cluster` / `downstream` relative to the
-  V cluster, so the flanking cluster also says which end of the V array faces D.
-  Where the locus is split across contigs and D sits on the sister contig, the
-  individual gets no D-proximal mark and the script says so. For Woodhouse's
-  scrub-jay that is 4 of the 13 panel individuals.
+- **The D-proximal V element is found from the D cluster where there is one.**
+  `IGHD.csv` labels each D candidate `upstream` / `v_cluster` / `downstream`
+  relative to the V cluster, so the flanking cluster also says which end of the V
+  array faces D. Where there is no trusted flanking cluster, the end comes from
+  flank synteny instead — see the section below.
 - **Model and bootstrap are flags.** `--model` defaults to `GTR+F+G4` rather than
   ModelFinder, which would dominate runtime at this many tips; `--bootstrap N` adds
   UFBoot. Both clustalo and iqtree2 are skipped when their output exists, so a

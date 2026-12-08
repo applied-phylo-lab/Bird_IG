@@ -40,6 +40,7 @@ Example
 """
 
 import argparse
+import csv
 import os
 import re
 import subprocess
@@ -80,6 +81,21 @@ def parse_args():
                    help="Pfam-A.hmm to pull the V-set/Ig_3/ig models from")
     p.add_argument("--hmmer-bin", default="/programs/hmmer-3.4/bin",
                    help="Directory holding hmmfetch and hmmsearch ('' = use $PATH)")
+    p.add_argument("--max-vd-gap", type=int, default=20000,
+                   help="A flanking D cluster further than this from the V array is "
+                        "not trusted as the D end (default 20000). The gap is 5-6 kb "
+                        "in a clean locus; a much larger one means the cluster is an "
+                        "orphan or sits on the wrong side")
+    p.add_argument("--patchwork-dir", default=None,
+                   help="PatchWorkPlot output directory holding pairwise_alignments/ "
+                        "(default: sibling of --dotplot-config). Haplotypes left "
+                        "without a trusted D cluster get their D end from flank "
+                        "synteny against the ones that have it; --no-synteny skips it")
+    p.add_argument("--no-synteny", action="store_true",
+                   help="Do not fall back to flank synteny for the D end")
+    p.add_argument("--d-end", default=None,
+                   help="Manual overrides, e.g. '366494=high,365337=low'. Wins over "
+                        "both the D cluster and synteny")
     p.add_argument("--n-proximal", type=int, default=1,
                    help="How many V elements from the D end to flag per individual")
     p.add_argument("-c", "--cores", type=int, default=8, help="Threads for clustalo and iqtree2")
@@ -298,30 +314,154 @@ def d_cluster_anchor(input_dir, source, contig, first_v, last_v):
     return anchor, end
 
 
-def add_d_proximity(genes, input_dir, n_proximal):
+def locus_window(input_dir, source, contig, locus):
+    """(start, end) of the refined locus on this contig, in contig coordinates."""
+    path = os.path.join(input_dir, source, "refined_ig_loci", "summary.csv")
+    if not os.path.exists(path):
+        return None
+    s = pd.read_csv(path)
+    s = s[(s["Locus"] == locus) & (s["Contig"] == contig)]
+    if s.empty:
+        return None
+    return int(s["StartPos"].iloc[0]), int(s["EndPos"].iloc[0])
+
+
+def _pair_anchors(pw_dir, a, b, min_len=400):
+    """Long LASTZ anchors between two panel entries, as (pos_a, pos_b, length).
+
+    Coordinates are locus-FASTA coordinates, which is what the pairwise TSVs
+    carry. Returns None when the pair was not aligned.
+    """
+    d = os.path.join(pw_dir, "pairwise_alignments")
+    for name, swap in ((f"pair_{a}_{b}.tsv", False), (f"pair_{b}_{a}.tsv", True)):
+        path = os.path.join(d, name)
+        if not os.path.exists(path):
+            continue
+        out = []
+        with open(path) as fh:
+            for row in csv.DictReader(fh, delimiter="\t"):
+                try:
+                    length = int(row["length1"])
+                    m1 = (int(row["start1"]) + int(row["end1"])) / 2
+                    m2 = (int(row["start2+"]) + int(row["end2+"])) / 2
+                except (KeyError, ValueError):
+                    continue
+                if length < min_len:
+                    continue
+                out.append((m2, m1, length) if swap else (m1, m2, length))
+        return out
+    return None
+
+
+def synteny_d_end(pw_dir, frames, known, min_ratio=2.0):
+    """Infer the D end of every unanchored entry from the flanks of anchored ones.
+
+    The V array itself is too repetitive to give a dot plot diagonal -- every V
+    hits every other V -- but the unique sequence flanking the array is not. So
+    the vote only counts alignments that start in an anchored bird's D-side
+    flank, and asks which flank of the query they land in.
+    """
+    out, report = {}, []
+    for q, qf in frames.items():
+        if q in known or qf is None:
+            continue
+        low = high = 0
+        for r, end in known.items():
+            rf = frames.get(r)
+            if rf is None:
+                continue
+            lo_r, hi_r = (0, rf["vmin"]) if end == "low" else (rf["vmax"], rf["length"])
+            anchors = _pair_anchors(pw_dir, rf["sample_id"], qf["sample_id"])
+            if not anchors:
+                continue
+            for m1, m2, length in anchors:
+                if not lo_r <= m1 <= hi_r:
+                    continue
+                if m2 < qf["vmin"]:
+                    low += length
+                elif m2 > qf["vmax"]:
+                    high += length
+        best = max(low, high)
+        other = min(low, high)
+        if best and (other == 0 or best / other >= min_ratio):
+            out[q] = "low" if low > high else "high"
+        report.append((q, low, high, out.get(q)))
+    return out, report
+
+
+def add_d_proximity(genes, input_dir, n_proximal, locus="IGH", max_vd_gap=20000,
+                    pw_dir=None, overrides=None):
     genes["DProxRank"] = pd.NA
     genes["DEnd"] = pd.NA
     genes["DAnchor"] = pd.NA
     genes["VDGapBp"] = pd.NA
 
-    report = []
+    genes["DEndSource"] = pd.NA
+    overrides = overrides or {}
+
+    # pass 1: the D cluster, where it sits plausibly close to the array
+    plan, frames, known = {}, {}, {}
     for (source, contig), g in genes.groupby(["Source", "Contig"], sort=False):
+        indiv = str(g["Individual"].iloc[0])
         first_v, last_v = int(g["Pos"].min()), int(g["Pos"].max())
         anchor, end = d_cluster_anchor(input_dir, source, contig, first_v, last_v)
-        indiv = g["Individual"].iloc[0]
-        if anchor is None:
+        gap = None
+        if anchor is not None:
+            gap = int((g["Pos"] - anchor).abs().min())
+            if gap > max_vd_gap:          # orphan cluster, or the wrong side
+                anchor, end = None, None
+        plan[(source, contig)] = dict(indiv=indiv, anchor=anchor, end=end, gap=gap,
+                                      src="D cluster" if end else None,
+                                      first_v=first_v, last_v=last_v)
+        win = locus_window(input_dir, source, contig, locus)
+        if win:
+            frames[indiv] = dict(sample_id=f"{os.path.basename(source)}.{contig}",
+                                 vmin=first_v - win[0], vmax=last_v - win[0],
+                                 length=win[1] - win[0] + 1)
+        else:
+            frames[indiv] = None
+        if end:
+            known[indiv] = end
+
+    # pass 2: flank synteny for whatever pass 1 left unanchored
+    syn_report = []
+    if pw_dir and known:
+        inferred, syn_report = synteny_d_end(pw_dir, frames, known)
+        for key, pl in plan.items():
+            if pl["end"] is None and pl["indiv"] in inferred:
+                pl["end"] = inferred[pl["indiv"]]
+                pl["src"] = "synteny"
+
+    # pass 3: manual overrides win over both
+    for pl in plan.values():
+        if pl["indiv"] in overrides:
+            pl["end"] = overrides[pl["indiv"]]
+            pl["src"] = "manual"
+
+    report = []
+    for (source, contig), g in genes.groupby(["Source", "Contig"], sort=False):
+        pl = plan[(source, contig)]
+        indiv, end = pl["indiv"], pl["end"]
+        if end is None:
             report.append((indiv, contig, len(g), None, None, None))
             continue
+        if pl["src"] == "D cluster":
+            anchor = pl["anchor"]
+        else:
+            # no usable D coordinate: rank from the array end synteny points at
+            anchor = pl["first_v"] if end == "low" else pl["last_v"]
         dist = (g["Pos"] - anchor).abs()
         rank = dist.rank(method="first").astype(int)
         genes.loc[g.index, "DProxRank"] = rank
         genes.loc[g.index, "DEnd"] = end
         genes.loc[g.index, "DAnchor"] = anchor
-        genes.loc[g.index, "VDGapBp"] = int(dist.min())
+        genes.loc[g.index, "DEndSource"] = pl["src"]
+        if pl["src"] == "D cluster":
+            genes.loc[g.index, "VDGapBp"] = int(dist.min())
         nearest = g.loc[rank.idxmin()]
         report.append((indiv, contig, len(g), end, anchor,
                        (int(nearest["Pos"]), bool(nearest["Productive"]),
-                        bool(nearest["HasRSS"]), int(dist.min()))))
+                        bool(nearest["HasRSS"]), int(dist.min()), pl["src"])))
 
     genes["DProxRank"] = pd.to_numeric(genes["DProxRank"], errors="coerce").astype("Int64")
     genes["IsDProximal"] = genes["DProxRank"].notna() & (genes["DProxRank"] <= n_proximal)
@@ -332,7 +472,7 @@ def add_d_proximity(genes, input_dir, n_proximal):
     for _, g in prod.groupby(["Source", "Contig"], sort=False):
         keep = g.nsmallest(n_proximal, "DProxRank").index
         genes.loc[keep, "IsDProximalProd"] = True
-    return genes, report
+    return genes, report, syn_report
 
 
 # ---------------------------------------------------------------------------
@@ -409,7 +549,27 @@ def main():
             genes, args.outdir, args.label, args.pfam_hmm, args.hmmer_bin,
             args.min_ig_bits, args.cores)
 
-    genes, report = add_d_proximity(genes, args.input_dir, args.n_proximal)
+    pw_dir = args.patchwork_dir
+    if pw_dir is None and not args.no_synteny:
+        pw_dir = os.path.join(os.path.dirname(os.path.abspath(args.dotplot_config)),
+                              "patchworkplot")
+    if args.no_synteny or not os.path.isdir(os.path.join(pw_dir or "", "pairwise_alignments")):
+        if not args.no_synteny and pw_dir:
+            print(f"note: no pairwise_alignments under {pw_dir}; "
+                  f"skipping the synteny fallback for the D end")
+        pw_dir = None
+
+    overrides = {}
+    if args.d_end:
+        for item in args.d_end.split(","):
+            k, _, v = item.partition("=")
+            if v.strip() not in ("low", "high"):
+                sys.exit(f"--d-end: '{item}' is not IND=low or IND=high")
+            overrides[k.strip()] = v.strip()
+
+    genes, report, syn_report = add_d_proximity(
+        genes, args.input_dir, args.n_proximal, locus=args.locus,
+        max_vd_gap=args.max_vd_gap, pw_dir=pw_dir, overrides=overrides)
     genes, share_report = add_sequence_sharing(genes)
 
     print(f"\n{len(genes)} {args.locus} V elements "
@@ -425,15 +585,22 @@ def main():
     for line in share_report:
         print("  " + line)
 
+    if syn_report:
+        print("\nD end from flank synteny (bp of a D-side flank landing in each end):")
+        for indiv, low, high, call in syn_report:
+            print(f"  {indiv:10s} low {low:9d}  high {high:9d}  -> "
+                  f"{call if call else 'ambiguous, left unanchored'}")
+
     print("\nPer individual:")
-    print(f"  {'indiv':10s} {'contig':22s} {'nV':>4s} {'Dend':>5s} {'V-D gap':>9s}  most D-proximal V")
+    print(f"  {'indiv':10s} {'contig':22s} {'nV':>4s} {'Dend':>5s} {'V-D gap':>9s} {'from':>10s}  most D-proximal V")
     for indiv, contig, n, end, anchor, nearest in report:
         if nearest is None:
-            print(f"  {indiv:10s} {contig:22s} {n:4d} {'-':>5s} {'-':>9s}  "
-                  f"no flanking D cluster on this contig")
+            print(f"  {indiv:10s} {contig:22s} {n:4d} {'-':>5s} {'-':>9s} {'-':>10s}  "
+                  f"no usable D end")
         else:
-            pos, prod, rss, gap = nearest
-            print(f"  {indiv:10s} {contig:22s} {n:4d} {end:>5s} {gap/1000:8.1f}k  "
+            pos, prod, rss, gap, src = nearest
+            gap_s = f"{gap/1000:8.1f}k" if src == "D cluster" else f"{'-':>9s}"
+            print(f"  {indiv:10s} {contig:22s} {n:4d} {end:>5s} {gap_s} {src:>10s}  "
                   f"pos {pos} ({'functional' if prod else 'pseudo'}"
                   f"{', RSS' if rss else ''})")
 
@@ -442,7 +609,7 @@ def main():
     write_fasta(genes, fasta)
     cols = ["TipLabel", "Individual", "PanelLabel", "Haplotype", "Contig", "Pos", "Strand",
             "Productive", "HasRSS", "PassesFiltering", "DProxRank", "DEnd", "IsDProximal",
-            "IsDProximalProd", "VDGapBp", "SeqGroup", "NIndivWithSeq", "NCopiesOfSeq",
+            "IsDProximalProd", "DEndSource", "VDGapBp", "SeqGroup", "NIndivWithSeq", "NCopiesOfSeq",
             "SharedAcrossIndiv"]
     if "IgBits" in genes.columns:
         cols.insert(cols.index("PassesFiltering") + 1, "IgBits")

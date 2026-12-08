@@ -83,8 +83,23 @@ element, and the heatmap bins match to floating point.
 Two CloseRead panels are not here — its MAPQ histogram and its locus-length bar.
 Neither is a function of genomic position, so neither can share the x axis.
 `hard_clipping` is left out too: the pipeline aligns a primary-only BAM, so it
-is zero everywhere. `mismatch_rate` is kept for fidelity although CloseRead
-writes it rounded to 0 for every read here.
+is zero everywhere.
+
+**Re-run after the CloseRead mismatch-rate fix (1 Dec 2026).** Before that fix
+CloseRead wrote per-read `mismatch_rate` as 0 for every read, so that panel was
+flat and `{LOCUS}.read.mismatch.txt` was empty. The old stats are kept in
+`errorStats/bAgePho2/prefix_bug_backup/`. What changed:
+
+- per-read `mismatch_rate` is now real — in IGH 81 of 155 reads are above zero
+  and 21 are above 1% (median 0.00004, max 0.055); in IGL none reaches 1% on
+  either haplotype (max 0.0008)
+- `IGH.read.mismatch.txt` now names two read-view high-mismatch regions,
+  `ptg000161l:9753-21286` and `75637-97154`, which the figure draws as the
+  rosybrown spans behind panel A. IGL has none
+- read counts, `mismatches`, `longindels` and soft clipping are unchanged, and
+  so is the per-base mismatch: over CloseRead's own window the values match the
+  tracks built before the fix to three decimals (IGH 0.536%, IGL 0.071% and
+  0.082%), so the coverage, strip and `% mismatch` rows are as they were
 
 ### Two things to know when reading it
 
