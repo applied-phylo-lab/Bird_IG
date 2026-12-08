@@ -1,0 +1,108 @@
+Figure 1F covariate check -- dataset v2
+tree  = /local/storage/kav67/clean_birds/vgp_birds_v2_demirrored.nwk
+table = /local/storage/kav67/clean_birds/IGH_VGP_table_v2_demirrored.tsv
+==============================================================================
+haplotypes after the figure_1c join: 125
+  with a contig length from refined_ig_loci/summary.csv: 125 (0 missing)
+  with an IGH_NumContigs from ig_chromosome_assignment.tsv: 125
+  IGH on a named chromosome: 60 of 125 haplotypes
+  IGH locus split over >1 contig: 9 haplotypes
+  locus_frac_main < 1 (locus not fully on the analysed contig): 9 haplotypes
+  gap (N) bases in the extracted locus: 23 of 125 haplotypes have any; max = 600 bp
+
+COMPLETE_LOCI_ONLY: kept 116 of 125 haplotypes (locus fully on one contig)
+
+dropped (no variance in this species set): igh_num_contigs, locus_frac_main
+
+species on the tree with inversions + V genes + locus length: 112
+            ... and also every length/contiguity covariate: 112
+
+Predictor collinearity (n = 112)
+  num_inversions vs locus_length     Pearson r = +0.813   phylolm R2 = 0.670
+  num_inversions vs contig_length    Pearson r = +0.104   phylolm R2 = 0.011
+  num_inversions vs igh_assigned     Pearson r = -0.135   phylolm R2 = 0.011
+  locus_length   vs contig_length    Pearson r = +0.247
+
+note: no haplotype was missing a contig length, so the covariate models
+      use the same 112 species as the published panel; M0s is omitted.
+
+Phylogenetic regressions (phylolm, Pagel's lambda, 500 bootstrap reps)
+------------------------------------------------------------------------------
+M0   published Fig 1F model, all species
+     NumV ~ num_inversions   (n = 112, lambda = 0.762, R2 = 0.634, AIC = 135.4)
+       num_inversions  beta = +0.508 +/- 0.037  p = 9.28e-26 ***   boot 95% CI [+0.432, +0.583]
+
+M1   + log IGH locus length
+     NumV ~ num_inversions + locus_length   (n = 112, lambda = 0.820, R2 = 0.725, AIC = 106.3)
+       num_inversions  beta = +0.237 +/- 0.055  p = 3.81e-05 ***   boot 95% CI [+0.130, +0.339]
+       locus_length    beta = +0.655 +/- 0.109  p = 2.62e-08 ***   boot 95% CI [+0.470, +0.880]
+
+M2   + log contig length
+     NumV ~ num_inversions + contig_length   (n = 112, lambda = 0.762, R2 = 0.634, AIC = 137.3)
+       num_inversions  beta = +0.507 +/- 0.037  p = 2.38e-25 ***   boot 95% CI [+0.432, +0.582]
+       contig_length   beta = +0.008 +/- 0.026  p = 0.756 ns   boot 95% CI [-0.046, +0.058]
+
+M3   + both lengths
+     NumV ~ num_inversions + locus_length + contig_length   (n = 112, lambda = 0.816, R2 = 0.727, AIC = 107.4)
+       num_inversions  beta = +0.231 +/- 0.056  p = 6.73e-05 ***   boot 95% CI [+0.122, +0.350]
+       locus_length    beta = +0.676 +/- 0.112  p = 2.21e-08 ***   boot 95% CI [+0.442, +0.876]
+       contig_length   beta = -0.021 +/- 0.023  p = 0.359 ns   boot 95% CI [-0.062, +0.029]
+
+M6   + IGH on a named chromosome (0/1)
+     NumV ~ num_inversions + igh_assigned   (n = 112, lambda = 0.763, R2 = 0.639, AIC = 135.8)
+       num_inversions  beta = +0.512 +/- 0.037  p = 7.09e-26 ***   boot 95% CI [+0.436, +0.581]
+       igh_assigned    beta = +0.100 +/- 0.081  p = 0.216 ns   boot 95% CI [-0.055, +0.256]
+
+M8   + everything (length and contiguity) (igh_num_contigs, locus_frac_main dropped: constant)
+     NumV ~ num_inversions + locus_length + contig_length + igh_assigned   (n = 112, lambda = 0.819, R2 = 0.733, AIC = 107.2)
+       num_inversions  beta = +0.240 +/- 0.056  p = 3.59e-05 ***   boot 95% CI [+0.131, +0.352]
+       locus_length    beta = +0.674 +/- 0.111  p = 2.12e-08 ***   boot 95% CI [+0.464, +0.909]
+       contig_length   beta = -0.050 +/- 0.030  p = 0.0998 ns   boot 95% CI [-0.107, +0.007]
+       igh_assigned    beta = +0.135 +/- 0.092  p = 0.145 ns   boot 95% CI [-0.039, +0.328]
+
+Does beta stay positive?
+  M0 (published): beta = +0.508
+  M1   beta = +0.237 (47% of M0), p = 3.81e-05, CI excludes 0
+  M2   beta = +0.507 (100% of M0), p = 2.38e-25, CI excludes 0
+  M3   beta = +0.231 (45% of M0), p = 6.73e-05, CI excludes 0
+  M6   beta = +0.512 (101% of M0), p = 7.09e-26, CI excludes 0
+  M8   beta = +0.240 (47% of M0), p = 3.59e-05, CI excludes 0
+  -> beta stays positive and significantly different from zero in every covariate model.
+
+Phylogenetic signal in log inversion count alone (n = 112)
+------------------------------------------------------------------------------
+  Pagel's lambda = 0.503   (LR test vs lambda = 0: p = 0.025)
+  Blomberg's K   = 0.086   (999-permutation test: p = 0.028)
+
+How much of the variance in log inversion count does the phylogeny explain?
+------------------------------------------------------------------------------
+  (a) leave-one-out prediction from the tree alone:
+        out-of-sample R2 = 0.089  (lambda = 0.50 covariance)
+        out-of-sample R2 = 0.009  (Brownian covariance, lambda = 1)
+  (b) intercept-only model comparison (AIC, lower is better):
+        white   AIC =   349.26   dAIC =   +5.02
+        lambda  AIC =   344.23   dAIC =   +0.00
+        BM      AIC =   507.31   dAIC = +163.08
+        OU      AIC =   360.06   dAIC =  +15.83
+        best = lambda
+  (c) variance between taxonomic orders (16 orders, 112 species):
+        R2 = 0.098  (adjusted R2 = -0.043, p = 0.787)
+  (d) ceiling from within-species replication:
+        all species                    104 species: within = 58% of total variance
+        excl. population-sampled       100 species: within = 53% of total variance
+        pri/alt pairs only (n_hap=2)    96 species: within = 51% of total variance
+        -> at most ~42% of the variance in log inversion count is
+           between-species signal of any kind, phylogenetic or not. The rest
+           separates haplotypes of the SAME species (often the primary and
+           alternate assembly of one individual).
+
+One sentence for the manuscript:
+  Log inversion count carries moderate but significant phylogenetic signal (Pagel's lambda =
+  0.50, P = 0.025; Blomberg's K = 0.09, P = 0.028; n = 112 species), with K well below the Brownian expectation of 1, so close relatives are less alike than drift alone would predict.
+
+  (The two statistics agree that signal is present but far from Brownian:
+   related species share part of their inversion load, while the rest turns
+   over fast enough that a phylogenetic correction is necessary -- which is
+   why Fig 1F is fitted with phylolm, where residual lambda = 0.76.)
+
+wrote /home/kav67/Bird_IG/figures/manuscript_december/fig1f_covariate_check_completeloci_models.tsv

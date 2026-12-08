@@ -171,3 +171,101 @@ reading on screen.
 > gap-free and 88.8% identical, against 89.0% over the 7,432 aligned columns of
 > the whole repeat. Alignments throughout are from the
 > LASTZ self-alignment; identity is calculated over aligned columns.
+
+## Figure legend for the fold-back figure (draft)
+
+Deliberately shorter than the one above: the separated-repeat figure has to
+introduce the conventions, and this one reuses every one of them. Panel C is
+the only thing here that is not about this repeat.
+
+> **Figure S*n*. A fold-back repeat in the black-capped chickadee IGH locus.**
+> (**A**) Self-alignment of a 16 kb window of IGH in *Poecile atricapillus*
+> (`bPoeAtr1_alt`, contig `CM059909.1`), conventions as in Figure S*n−1*: hits
+> of at least 500 bp and 75% identity, coloured by percent identity. The
+> antidiagonal is the inverted repeat, and it meets the main diagonal because
+> the two arms abut — there is no spacer. The circle marks the window printed
+> in D. (**B**) The two arms as the aligner places them, arm A (45,795–51,044)
+> left to right and arm B (56,293–51,045) reverse complemented, joined at the
+> right where the end of one runs into the start of the other. Boxes are V
+> gene positions, each carrying the strand that gene sits on in the assembly;
+> because arm B is drawn reverse complemented, a gene and its inverted copy
+> read opposite signs. Dark ticks along a bar are alignment columns where that
+> arm carries a gap — sequence the other arm has and this one does not — and
+> are the only indels marked in the figure. Ribbons join each arm-A position
+> to the arm-B position
+> aligned to it, labelled with percent identity over the columns they share.
+> Six of the seven arm-A positions pair, in mirror order, at 83.2% to 99.8%
+> identity. (**C**) All 15,751 diagonal inversions in IGH across the dataset:
+> identity over the whole inversion, over the 15 bp at the centre of the
+> alignment — the putative hairpin tip — and over a random 15 bp window
+> elsewhere in the same alignment. Each distribution is filled with the
+> identity colour of its own mean, printed above it, on the ramp used in A and
+> B extended down to 50% — these windows reach far below the 75% floor of the
+> dot plot's scale. (**D**) A representative 125 bp window of the arm
+> alignment, arm A above arm B; red marks mismatches and asterisks identical
+> columns. The window is 88.8% identical, against 88.29% over the 5,122
+> ungapped columns of the whole repeat.
+
+## Figure legend for the de-mirroring figure (draft)
+
+For `figures/repeat_alignment/bGalGal1_pri_IGH_demirroring_example.png`. This
+one answers "how do you know the duplicate calls are artefacts?", so the legend
+has to carry the evidence, not just name the panels.
+
+> **Figure S*n*. The V gene caller writes nearly every gene twice, once per
+> strand.** (**A**) A 5.2 kb window of the IGH V region of the White Leghorn
+> chicken (`bGalGal1_pri`, contig `CM028557.1`), with the V calls as the caller
+> writes them above and the genes that survive de-mirroring below; in each
+> block `+` strand calls are drawn above the line and `−` strand calls below.
+> Shading marks a position holding more than one call. Over the whole contig
+> 75 calls collapse to 43 positions. (**B**, **C**) Two of those positions in
+> detail. Above, the two calls to scale on the assembly, with the DNA they both
+> claim shaded between them; below, each call translated in its own best
+> reading frame — the frame giving the most immunoglobulin V framework motifs
+> and then the fewest stop codons — with the framework matches marked and stop
+> codons in red. In both positions only one of the two calls reads as a V gene:
+> it carries the frameworks, has no stop codon, shares almost all of its 12-mers
+> with the locus's unambiguous V genes as stored rather than reverse
+> complemented, and carries an RSS heptamer at its 3′ end, while its partner has
+> none of these. The surviving call is on `+` in B and on `−` in C.
+> Framework 1 is not marked in either panel: the pattern used is `[LV]ESGG` and
+> chicken's framework 1 reads `LDESGG`, so a chicken V call scores at most two
+> of the three. Across the 124 manuscript haplotypes, 12,997 IGH V calls
+> collapse to 8,203 positions, 58% of which hold two calls — and every one of
+> those holds one call on each strand. 50% of calls survive overall, but per
+> haplotype that fraction runs 15%–80%, so the inflation is not a constant
+> factor and does not cancel out of a gene count.
+
+One sentence for the main text, if it is wanted there:
+
+> Because the caller emits each V gene on both strands, V gene counts and
+> strand statistics were computed after collapsing overlapping calls to one
+> gene per position (Methods; Figure S*n*).
+
+## Methods paragraph (draft) — to follow the V annotation text
+
+Numbers are IGH across the manuscript set, from `strand_mirroring_h3n7.tsv`;
+the IGL figure in the first sentence is from the same run. Deliberately avoids
+naming the step, since it is a filter on the annotation rather than a method of
+its own.
+
+> Inspection of the raw V calls showed that the initial annotation reported
+> most genes twice, as two largely overlapping calls of opposite orientation:
+> 58.3% of IGH V positions carried more than one call, and every one of these
+> (4,785 of 4,785) carried one call on each strand, against 1.4% of positions
+> at IGL. Because two genuine V genes cannot overlap across most of a ~300 bp
+> gene, one call of each such pair must be spurious. Calls overlapping by more
+> than 50 bp were therefore collapsed to a single position, and the surviving
+> call chosen by sequence homology: a 12-mer reference set was assembled for
+> each haplotype and locus from the calls carrying at least two of the three
+> avian IGHV framework motifs (FR1 `[LV]ESGG`, FR2 `W[IV][RK]Q`, FR3
+> `Y[FY]C[AG]`), which are readable in one direction only, and the call
+> matching that set as stored — rather than only once reverse complemented —
+> was retained. A position holding a single call that matched only in reverse
+> was retained with its orientation corrected, and positions matching in
+> neither direction were excluded rather than assigned a strand, since
+> assigning one would manufacture the orientation pattern being measured. This
+> left 6,445 genes at 8,203 IGH positions, 49.6% of the original calls, a
+> fraction that ranged from 15% to 80% between haplotypes (median 51.3%). All
+> V gene counts and strand statistics reported here are computed on this
+> filtered set.

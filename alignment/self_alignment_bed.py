@@ -13,8 +13,20 @@ For every row of the summary table matching --locus, this:
 
 Existing outputs are left alone, so re-running only fills in what is missing.
 
+--demirrored reads combined_genes_{Locus}_demirrored.txt instead of the _clean
+table and writes to *_demirrored.bed, leaving the originals in place. Without
+it the strand BED is unreadable for IGH: the caller writes nearly every gene
+twice, once per strand, so the track draws each gene as an overlapping black
+and grey pair. See docs/demirrored_reproduction.md.
+
+--beds-only skips step 1. Use it when the alignments already exist and only the
+annotation has changed -- --force would otherwise rewrite {Contig}_{Locus}.tsv,
+which inversion_stats.tsv was built from.
+
 Usage:
     python self_alignment_bed.py -i INPUT_DIR -s summary_features.csv --locus IGH -c 20
+    python self_alignment_bed.py -i INPUT_DIR -s summary_features.csv --locus IGH \
+        --order Songbirds --demirrored --beds-only --force
 """
 
 import os
@@ -44,8 +56,15 @@ def run_lastz(lastz_bin, fasta, output):
                     f'--output={output}'], check=True)
 
 
-def gene_table_path(hap_dir, locus):
-    """Prefer the filtered gene table, fall back to the raw one."""
+def gene_table_path(hap_dir, locus, demirrored=False):
+    """Prefer the filtered gene table, fall back to the raw one.
+
+    With demirrored=True the de-mirrored table is required, not preferred: if it
+    is missing, returning the _clean one would silently draw the mirrored track
+    into a file named _demirrored.
+    """
+    if demirrored:
+        return os.path.join(hap_dir, f'combined_genes_{locus}_demirrored.txt')
     clean = os.path.join(hap_dir, f'combined_genes_{locus}_clean.txt')
     if os.path.exists(clean):
         return clean
@@ -69,20 +88,27 @@ def process_row(row):
     contig    = row['Contig']
     numv      = row['NumV']
 
+    demirrored = bool(row.get('Demirrored', False))
+    suffix = '_demirrored' if demirrored else ''
+
     hap_dir = os.path.join(input_dir, order, species, haplotype)
     label = f"{order}/{species}/{haplotype}/{contig} [{locus}]"
 
     fasta_path = os.path.join(hap_dir, 'refined_ig_loci', 'igloci_fasta',
                               f'{locus}_{contig}_{numv}Vs.fasta')
     summary_csv_path = os.path.join(hap_dir, 'refined_ig_loci', 'summary.csv')
-    combined_genes_path = gene_table_path(hap_dir, locus)
+    combined_genes_path = gene_table_path(hap_dir, locus, demirrored)
 
     # ---- 1. LASTZ self-alignment -----------------------------------------
     lastz_output = os.path.join(hap_dir, f'{contig}_{locus}.tsv')
     if not os.path.exists(fasta_path):
         print(f"FASTA not found, skipping: {fasta_path}")
         return
-    if row['Force'] or not os.path.exists(lastz_output):
+    if row.get('BedsOnly', False):
+        if not os.path.exists(lastz_output):
+            print(f"No alignment to reuse, skipping: {lastz_output}")
+            return
+    elif row['Force'] or not os.path.exists(lastz_output):
         try:
             run_lastz(lastz_bin, fasta_path, lastz_output)
         except subprocess.CalledProcessError as e:
@@ -90,8 +116,8 @@ def process_row(row):
             return
 
     # ---- 2. BED files ----------------------------------------------------
-    bed_path = os.path.join(hap_dir, f'{contig}_{locus}.bed')
-    strand_bed_path = os.path.join(hap_dir, f'{contig}_{locus}_strand.bed')
+    bed_path = os.path.join(hap_dir, f'{contig}_{locus}{suffix}.bed')
+    strand_bed_path = os.path.join(hap_dir, f'{contig}_{locus}_strand{suffix}.bed')
     if not row['Force'] and os.path.exists(bed_path) and os.path.exists(strand_bed_path):
         return
 
@@ -143,6 +169,16 @@ def main():
                         help="Path to the lastz executable")
     parser.add_argument('--force', action='store_true',
                         help="Regenerate outputs even if they already exist")
+    parser.add_argument('--demirrored', action='store_true',
+                        help="Read combined_genes_{locus}_demirrored.txt and "
+                             "write *_demirrored.bed, leaving the originals "
+                             "alone. Without this the IGH strand track draws "
+                             "every gene twice, once per strand")
+    parser.add_argument('--beds-only', action='store_true',
+                        help="Skip the LASTZ step and reuse the existing "
+                             "alignment, so --force cannot rewrite the "
+                             "{Contig}_{Locus}.tsv that inversion_stats.tsv "
+                             "was built from")
     # Single-unit selection, so a workflow manager can drive one row at a time.
     parser.add_argument('--order', help="Only process this Order")
     parser.add_argument('--species', help="Only process this Species")
@@ -164,6 +200,8 @@ def main():
     df['Locus'] = args.locus
     df['LastzBin'] = args.lastz
     df['Force'] = args.force
+    df['Demirrored'] = args.demirrored
+    df['BedsOnly'] = args.beds_only
 
     print(f"Processing {len(df)} {args.locus} rows with {args.cores} workers...")
 

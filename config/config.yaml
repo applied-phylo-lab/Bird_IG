@@ -56,3 +56,8 @@ fig1c_samples:
 
 # Arguments passed through to PatchWorkPlot.py.
 patchworkplot_args: "--show-annot --lower --lwidth 2 --min-len 15000 --cmap viridis --min-pi 75 --transparent"
+
+# The Figure 1C panel keeps its own --min-len. These are whole-locus comparisons
+# across orders rather than within one, so 15000 leaves almost nothing to see;
+# the published panel was drawn at 1500 and that is what reproduces it.
+fig1c_args: "--show-annot --lower --lwidth 2 --min-len 1500 --cmap viridis --min-pi 75 --transparent"

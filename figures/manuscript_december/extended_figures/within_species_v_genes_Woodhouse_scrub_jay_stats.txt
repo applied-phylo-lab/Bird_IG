@@ -1,0 +1,39 @@
+Population V gene tree -- Woodhouse's scrub-jay
+tips: 850 V elements from 13 individuals (725 functional, 125 pseudogene)
+
+Can individual V elements be mapped across individuals?
+  distinct V sequences: 761 among 850 elements
+  elements whose sequence is identical in another bird: 127 (14.9%)
+  most widely shared sequence: identical in 4 of 13 individuals
+
+Do V elements cluster within individuals?
+  nearest-relative from the same individual: 0.076 observed
+  permutation null (1000 reps): 0.086 (sd 0.012), p = 0.7932
+  mean patristic distance within individuals : 0.7348
+  mean patristic distance between individuals: 0.7267
+  ratio within/between: 1.011
+
+Per individual (nearest relative from the same bird):
+  365326     n=  76  0.053
+  365327     n=  61  0.016
+  365335     n=  62  0.000
+  365337     n=  45  0.056
+  365338     n=  58  0.075
+  365339     n=  58  0.030
+  366488     n=  74  0.059
+  366490     n=  96  0.073
+  366493     n=  69  0.181
+  366494     n= 127  0.130
+  366497     n=  32  0.000
+  366498     n=  40  0.275
+  366499     n=  52  0.000
+
+Is the D-proximal V element conserved across individuals?
+  13 individuals have an assembled D cluster on the panel contig
+  mean patristic distance among their D-proximal V elements: 0.4261
+  null, one random V per the same individuals (1000 reps): 0.7216 (sd 0.0891), p = 0.0010
+  functional: 13 of 13; with an RSS: 0
+  V-D gap per individual (bp): 365326=5.2k, 365335=NAk, 366498=4.8k, 365337=NAk, 366493=5.2k, 365338=5.4k, 365339=5.1k, 366494=NAk, 366490=NAk, 365327=5.6k, 366488=5.3k, 366497=4.9k, 366499=NAk
+
+  pairwise identity of the D-proximal V elements: 81.6%-100.0% (median 92.2%)
+

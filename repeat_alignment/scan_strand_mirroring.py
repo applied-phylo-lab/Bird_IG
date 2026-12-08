@@ -77,7 +77,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from extract_repeat_alignment import (        # noqa: E402
     merge_calls_to_positions, v_motif_score, build_v_kmer_pool,
-    homology_scores,
+    homology_scores, translate, V_MOTIFS,
 )
 
 GENE_LIST_COLS = ['Source', 'GeneType', 'Contig', 'Pos', 'Strand', 'Sequence',
@@ -187,13 +187,13 @@ def scan_source(args_tuple, merge_overlap, want_genes, keep_undecided):
     return rows, (pd.concat(genes, ignore_index=True) if genes else None)
 
 
-def demirror(df, pos, keep_undecided=False):
-    """The surviving call of each position, in gene_list.csv's own columns.
+def choose_calls(df, pos, keep_undecided=False):
+    """Which calls of each position survive, as row numbers into `df`.
 
-    By default only positions that are a gene with a known strand are written,
-    one row each, so the file can go straight into the MinDir figure. With
-    `keep_undecided` the rest come too, every call they had, tagged in
-    `StrandSource` -- useful for auditing, wrong for counting.
+    Returns (row numbers in order, {row: strand_source}, {row: corrected
+    strand}). Split out of `demirror()` so that anything else wanting to label
+    a call kept or dropped -- `--examples`, for the figure -- reads the same
+    decision instead of re-deriving it and drifting away from it.
     """
     keep_idx, source_of, flipped_to = [], {}, {}
     by_id = {r.gene_id: i for i, r in enumerate(df.itertuples())}
@@ -214,7 +214,18 @@ def demirror(df, pos, keep_undecided=False):
         for g in ids:
             keep_idx.append(by_id[g])
             source_of[by_id[g]] = p.strand_source
-    idx = sorted(set(keep_idx))
+    return sorted(set(keep_idx)), source_of, flipped_to
+
+
+def demirror(df, pos, keep_undecided=False):
+    """The surviving call of each position, in gene_list.csv's own columns.
+
+    By default only positions that are a gene with a known strand are written,
+    one row each, so the file can go straight into the MinDir figure. With
+    `keep_undecided` the rest come too, every call they had, tagged in
+    `StrandSource` -- useful for auditing, wrong for counting.
+    """
+    idx, source_of, flipped_to = choose_calls(df, pos, keep_undecided)
     out = df.iloc[idx].copy()
     out['StrandSource'] = [source_of[i] for i in idx]
     if flipped_to:
@@ -223,6 +234,180 @@ def demirror(df, pos, keep_undecided=False):
     cols = [c for c in GENE_LIST_COLS if c in out.columns] + ['StrandSource']
     return out[cols]
 
+
+
+# ------------------------------------------- tables for the figure ----
+
+def best_frame(seq):
+    """The reading frame to print: most framework motifs, then fewest stops.
+
+    Printing a DROPPED call in its own best frame is deliberate. That frame is
+    the most generous reading the call has, so a panel showing it still carries
+    no framework cannot be accused of having picked the frame that made the
+    point. Returns (frame, protein, motifs found).
+    """
+    if not isinstance(seq, str) or len(seq) < 60:
+        return 0, '', 0
+    best = None
+    for f in (0, 1, 2):
+        aa = translate(seq[f:])
+        score = sum(bool(m.search(aa)) for m in V_MOTIFS)
+        key = (score, -aa.count('*'))
+        if best is None or key > best[0]:
+            best = (key, f, aa, score)
+    _, f, aa, score = best
+    return f, aa, score
+
+
+def residue_rows(gene_id, seq):
+    """One row per residue of a call's translation, framework motifs marked."""
+    f, aa, score = best_frame(seq)
+    motif_of = [''] * len(aa)
+    for i, m in enumerate(V_MOTIFS):
+        for hit in m.finditer(aa):
+            for j in range(hit.start(), hit.end()):
+                motif_of[j] = f'FR{i + 1}'
+    return pd.DataFrame(dict(
+        gene_id=gene_id, frame=f, motif_score=score,
+        aa_index=list(range(1, len(aa) + 1)), residue=list(aa),
+        motif=motif_of, is_stop=[c == '*' for c in aa]))
+
+
+def pick_examples(calls, n):
+    """The clearest mirrored pairs to print, best first.
+
+    A pair qualifies when it is two calls on opposite strands at one position.
+    It is ranked on the gap in framework motifs between them, then on whether
+    only the surviving call carries an RSS heptamer, then on how far they
+    overlap. The RSS is the tie-breaker worth having: the motifs and the k-mer
+    homology both read the call's own sequence, so they are two views of one
+    test, while the heptamer downstream of the gene is independent of both.
+    """
+    rank = []
+    for pid, g in calls.groupby('position_id'):
+        if len(g) != 2 or g['strand'].nunique() != 2:
+            continue
+        keep = g[g['kept']]
+        drop = g[~g['kept']]
+        if len(keep) != 1 or len(drop) != 1:
+            continue
+        k, d = keep.iloc[0], drop.iloc[0]
+        ov = (min(k['rel_end'], d['rel_end'])
+              - max(k['rel_start'], d['rel_start']))
+        rss_only_kept = int(isinstance(k['Heptamer'], str)
+                            and not isinstance(d['Heptamer'], str))
+        rank.append((k['motif_score'] - d['motif_score'], rss_only_kept, ov,
+                     pid))
+    rank.sort(reverse=True)
+    return [pid for _, _, _, pid in rank[:n]]
+
+
+def write_examples(args):
+    """Tidy tables for the before/after figure, from one haplotype's contig.
+
+    The figure is `repeat_alignment/plot_demirroring_example.R`. Two tables:
+
+      {hap}_{locus}_demirror_calls.tsv      every V call on the contig, with
+          the position it merged into, the diagnostics the strand decision was
+          made on, and whether it survived
+      {hap}_{locus}_demirror_residues.tsv   the translation of each call at the
+          example positions, residue by residue, framework motifs marked
+
+    Both go into the haplotype's repeat_alignment/ folder, the same place
+    extract_repeat_alignment.py writes, so no data lands in the repo.
+    """
+    gl = args.gene_list or os.path.join(args.input_dir, 'gene_list.csv')
+    gene = pd.read_csv(gl, low_memory=False)
+    gene = gene[(gene['GeneType'] == 'V') & gene['Sequence'].notna()
+                & (gene['Source'] == args.examples)]
+    if args.locus.lower() != 'all':
+        gene = gene[gene['Locus'] == args.locus]
+    if gene.empty:
+        sys.exit(f"no V calls for {args.examples} {args.locus} in "
+                 f"{os.path.basename(gl)}")
+    contig = args.example_contig or gene['Contig'].value_counts().idxmax()
+    gene = gene[gene['Contig'] == contig]
+    if gene.empty:
+        sys.exit(f"contig {contig} has no V calls for {args.examples}")
+    locus = gene['Locus'].iloc[0]
+
+    # the pool is seeded per haplotype x locus in the scan, so seed it the same
+    # way here even though only one contig is written out
+    pool = build_v_kmer_pool(gene['Sequence'])
+    _, pos, df = scan_contig(gene, args.merge_overlap, pool)
+
+    pos_of = {g: p for p in pos.itertuples()
+              for g in str(p.calls).split(',')}
+    idx, source_of, flipped_to = choose_calls(df, pos, keep_undecided=False)
+    kept = set(idx)
+
+    fr = [best_frame(s) for s in df['sequence']]
+    calls = pd.DataFrame(dict(
+        species=args.examples.split('/')[1], haplotype=args.examples.split('/')[2],
+        locus=locus, contig=contig,
+        gene_id=df['gene_id'].to_numpy(),
+        rel_start=df['rel_start'].to_numpy(), rel_end=df['rel_end'].to_numpy(),
+        length=(df['rel_end'] - df['rel_start']).to_numpy(),
+        strand=df['strand'].to_numpy(),
+        frame=[f for f, _, _ in fr],
+        motif_score=[s for _, _, s in fr],
+        n_stops=[a.count('*') for _, a, _ in fr],
+        hom_fwd=df['hom_fwd'].round(4).to_numpy(),
+        hom_rev=df['hom_rev'].round(4).to_numpy(),
+        Heptamer=df['Heptamer'].to_numpy() if 'Heptamer' in df else None,
+        Nonamer=df['Nonamer'].to_numpy() if 'Nonamer' in df else None,
+        Productive=df['Productive'].to_numpy() if 'Productive' in df else None,
+        position_id=[pos_of[g].position_id for g in df['gene_id']],
+        n_calls_at_position=[pos_of[g].n_calls for g in df['gene_id']],
+        strand_locus=[pos_of[g].strand_locus for g in df['gene_id']],
+        strand_source=[pos_of[g].strand_source for g in df['gene_id']],
+        kept=[i in kept for i in range(len(df))],
+        strand_corrected=[flipped_to.get(i, '') for i in range(len(df))],
+    ))
+
+    pids = ([p.strip() for p in args.example_positions.split(',')]
+            if args.example_positions
+            else pick_examples(calls, args.example_n))
+    unknown = [p for p in pids if p not in set(calls['position_id'])]
+    if unknown:
+        sys.exit(f"no such position on {contig}: {', '.join(unknown)}")
+    calls['is_example'] = calls['position_id'].isin(pids)
+    calls['example_rank'] = [pids.index(p) + 1 if p in pids else 0
+                             for p in calls['position_id']]
+
+    ex = calls[calls['is_example']]
+    res = pd.concat(
+        [residue_rows(g, s) for g, s in zip(df['gene_id'], df['sequence'])
+         if g in set(ex['gene_id'])], ignore_index=True)
+    res = res.merge(calls[['gene_id', 'position_id', 'example_rank', 'strand',
+                           'kept']], on='gene_id', how='left')
+
+    outdir = os.path.join(args.input_dir, *args.examples.split('/'),
+                          'repeat_alignment')
+    os.makedirs(outdir, exist_ok=True)
+    hap = args.examples.split('/')[2]
+    p_calls = os.path.join(outdir, f'{hap}_{locus}_demirror_calls.tsv')
+    p_res = os.path.join(outdir, f'{hap}_{locus}_demirror_residues.tsv')
+    calls.to_csv(p_calls, sep='\t', index=False)
+    res.to_csv(p_res, sep='\t', index=False)
+
+    n_pair = int((calls['n_calls_at_position'] >= 2).sum())
+    print(f"{args.examples} {locus} {contig}")
+    print(f"  {len(calls)} V calls -> {len(pos)} positions, "
+          f"{int(calls['kept'].sum())} kept; {n_pair} calls sit in a "
+          f"multi-call position")
+    print(f"  V span {calls['rel_start'].min():,}-{calls['rel_end'].max():,} "
+          f"({(calls['rel_end'].max() - calls['rel_start'].min()) / 1000:.1f} kb)")
+    print(f"  examples: {', '.join(pids)}")
+    for p in pids:
+        g = calls[calls['position_id'] == p]
+        for r in g.itertuples():
+            print(f"    {p} {r.gene_id} {r.strand} {r.rel_start:,}-"
+                  f"{r.rel_end:,}  motifs {r.motif_score}  stops {r.n_stops}  "
+                  f"hom {r.hom_fwd:.2f}/{r.hom_rev:.2f}  "
+                  f"RSS {'yes' if isinstance(r.Heptamer, str) else 'no '}  "
+                  f"{'KEPT' if r.kept else 'dropped'}")
+    print(f"\n  {p_calls}\n  {p_res}")
 
 
 # --------------------------------------------- per-haplotype clean files ----
@@ -342,6 +527,21 @@ def main():
     p.add_argument('-o', '--out', default=None,
                    help='per-contig TSV; default '
                         'INPUT_DIR/strand_mirroring_{locus}.tsv')
+    e = p.add_argument_group(
+        'tables for the before/after figure (plot_demirroring_example.R)')
+    e.add_argument('--examples', default=None,
+                   metavar='Order/Species/Haplotype',
+                   help='different job: dump one haplotype\'s calls and the '
+                        'translations of a couple of mirrored pairs, for the '
+                        'figure that shows what de-mirroring changed')
+    e.add_argument('--example-contig', default=None,
+                   help='which contig; default the one with the most V calls')
+    e.add_argument('--example-positions', default=None,
+                   help='comma-separated position ids (L2,L6) to print in '
+                        'full; default the clearest pairs, see pick_examples()')
+    e.add_argument('--example-n', type=int, default=2,
+                   help='how many pairs to pick when --example-positions is '
+                        'not given (default 2)')
     p.add_argument('--clean-files', action='store_true',
                    help='different job: walk every haplotype under INPUT_DIR '
                         'and write a de-mirrored combined_genes_{locus}_'
@@ -354,6 +554,8 @@ def main():
 
     if args.clean_files:
         return write_clean_files(args)
+    if args.examples:
+        return write_examples(args)
 
     gl = args.gene_list or os.path.join(args.input_dir, 'gene_list.csv')
     gene = pd.read_csv(gl, low_memory=False)

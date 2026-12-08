@@ -66,12 +66,17 @@ DATASET   <- "Woodhouse_scrub_jay"         # which one to build when sourced
 COMPARE   <- c("Woodhouse_scrub_jay", "Florida_scrub_jay", "Island_scrub_jay")
 N_PERM    <- 1000                          # permutation replicates
 COMPOSITE <- TRUE                          # also build the multi-panel figure
+PHYLOGRAM <- FALSE                         # TRUE: panel A keeps branch lengths
 SEED      <- 1
 # --------------------
 
 # From the shell the dataset can be given as an argument, so both species build
 # from one script:  Rscript plot_population_v_tree.R Island_scrub_jay
+# --phylogram switches panel A from the cladogram to real branch lengths and
+# writes to *_phylogram.* so the two can be compared without overwriting.
 .args <- commandArgs(trailingOnly = TRUE)
+if ("--phylogram" %in% .args) PHYLOGRAM <- TRUE
+.args <- .args[.args != "--phylogram"]
 if (length(.args) && nzchar(.args[1])) DATASET <- .args[1]
 if (!DATASET %in% names(DATASETS))
   stop("unknown DATASET '", DATASET, "'; have: ",
@@ -82,6 +87,7 @@ SPECIES_T <- DATASETS[[DATASET]]$species
 
 FIG_DIR <- file.path(REPO_DIR, "figures", "population_v_tree")
 dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
+SUF <- if (PHYLOGRAM) "_phylogram" else ""
 
 treefile <- file.path(TREE_DIR, paste0(LABEL, "_tree.treefile"))
 metafile <- file.path(TREE_DIR, paste0(LABEL, "_metadata.tsv"))
@@ -251,12 +257,15 @@ cols <- setNames(indiv_cols[seq_len(nlevels(meta$Individual))], levels(meta$Indi
 tipdf <- as.data.frame(meta[, .(label = TipLabel, Individual, GeneClass, Sharing,
                                 HasRSS, IsDProximal, IsDProximalProd)])
 
-# branch.length = "none": with 852 tips the ring annotations are the point, and
-# a phylogram puts every ring outside the LONGEST root-to-tip path (1.35 vs a
-# median of 0.72), leaving a wide empty annulus. Divergence is reported in the
+# branch.length = "none" by default: with 850 tips the ring annotations are the
+# point, and a phylogram puts every ring outside the LONGEST root-to-tip path
+# (1.35 vs a median of 0.72), leaving a wide empty annulus and squeezing the
+# topology into the middle third of the disc. Divergence is reported in the
 # statistics and kept with branch lengths in the D-proximal panel below.
+# --phylogram overrides this when the real branch lengths are wanted.
 p <- ggtree(tr, layout = "fan", open.angle = 12, size = 0.18,
-            branch.length = "none", colour = "grey55") %<+% tipdf +
+            branch.length = if (PHYLOGRAM) "branch.length" else "none",
+            colour = "grey55") %<+% tipdf +
   geom_tippoint(aes(colour = Individual), size = 1.4, stroke = 0) +
   scale_colour_manual(values = cols, name = "Individual",
                       guide = guide_legend(override.aes = list(size = 3), ncol = 2, order = 1))
@@ -277,7 +286,7 @@ p <- p + new_scale_fill() +
 p <- p + new_scale_fill() +
   geom_fruit(geom = geom_tile, mapping = aes(y = label, fill = Sharing),
              width = ring_w, offset = 0.022, colour = NA) +
-  scale_fill_manual(values = c(shared = "#c7522a", `individual-specific` = "#f0f0f0"),
+  scale_fill_manual(values = c(shared = "#2166ac", `individual-specific` = "#f0f0f0"),
                     name = "Sequence", guide = guide_legend(order = 3))
 
 # geom_fruit layers fed from a subset must not reuse the column names already
@@ -308,9 +317,9 @@ p_tree <- p +
         plot.title = element_text(face = "bold", size = 12),
         plot.subtitle = element_text(size = 8, colour = "grey30"))
 
-ggsave(file.path(FIG_DIR, sprintf("%s_tree.svg", LABEL)), p_tree,
+ggsave(file.path(FIG_DIR, sprintf("%s%s_tree.svg", LABEL, SUF)), p_tree,
        width = 11, height = 9.5, device = svglite::svglite)
-ggsave(file.path(FIG_DIR, sprintf("%s_tree.png", LABEL)), p_tree,
+ggsave(file.path(FIG_DIR, sprintf("%s%s_tree.png", LABEL, SUF)), p_tree,
        width = 11, height = 9.5, dpi = 400)
 
 # ── D-proximal sub-tree ───────────────────────────────────────────────────────
@@ -342,9 +351,9 @@ if (nrow(dp) > 2) {
           plot.title = element_text(face = "bold", size = 11),
           plot.subtitle = element_text(size = 8, colour = "grey30"))
 
-  ggsave(file.path(FIG_DIR, sprintf("%s_dproximal.svg", LABEL)), p_dprox,
+  ggsave(file.path(FIG_DIR, sprintf("%s%s_dproximal.svg", LABEL, SUF)), p_dprox,
          width = 9, height = 4.5, device = svglite::svglite)
-  ggsave(file.path(FIG_DIR, sprintf("%s_dproximal.png", LABEL)), p_dprox,
+  ggsave(file.path(FIG_DIR, sprintf("%s%s_dproximal.png", LABEL, SUF)), p_dprox,
          width = 9, height = 4.5, dpi = 400)
 }
 
@@ -367,9 +376,9 @@ p_nnbar <- ggplot(per_ind, aes(x = reorder(Individual, nn_same), y = nn_same,
   theme(plot.title = element_text(face = "bold", size = 11),
         plot.subtitle = element_text(size = 8, colour = "grey30"))
 
-ggsave(file.path(FIG_DIR, sprintf("%s_nn_clustering.svg", LABEL)), p_nnbar,
+ggsave(file.path(FIG_DIR, sprintf("%s%s_nn_clustering.svg", LABEL, SUF)), p_nnbar,
        width = 6, height = 4.2, device = svglite::svglite)
-ggsave(file.path(FIG_DIR, sprintf("%s_nn_clustering.png", LABEL)), p_nnbar,
+ggsave(file.path(FIG_DIR, sprintf("%s%s_nn_clustering.png", LABEL, SUF)), p_nnbar,
        width = 6, height = 4.2, dpi = 400)
 
 
@@ -618,11 +627,11 @@ build_composite <- function() {
   if (!exists("pMet")) top else wrap_plots(top, pMet, ncol = 1, heights = c(4.7, 1.05))
 }
 
-svglite::svglite(file.path(FIG_DIR, sprintf("%s_composite.svg", LABEL)),
+svglite::svglite(file.path(FIG_DIR, sprintf("%s%s_composite.svg", LABEL, SUF)),
                  width = 18, height = 13)
 grid::grid.draw(build_composite()); invisible(dev.off())
 
-ragg::agg_png(file.path(FIG_DIR, sprintf("%s_composite.png", LABEL)),
+ragg::agg_png(file.path(FIG_DIR, sprintf("%s%s_composite.png", LABEL, SUF)),
               width = 18, height = 13, units = "in", res = 300, background = "white")
 grid::grid.draw(build_composite()); invisible(dev.off())
 }

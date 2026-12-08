@@ -8,8 +8,9 @@ both by showing the bases.
 | Script | What it does |
 | --- | --- |
 | `extract_repeat_alignment.py` | Pulls one inverted repeat's two arms out of a locus, takes LASTZ's own alignment of them, matches each arm-A V gene to its best arm-B partner, and writes the alignments, a windowed dot plot and tidy per-column tables |
-| `scan_strand_mirroring.py` | Tests the strand-mirroring finding across every bird, picks the real call of each mirrored pair, and reports MinDir before and after. `--write-genes` makes a de-mirrored table for the MinDir figure; `--clean-files` writes a de-mirrored `combined_genes_{locus}_demirrored.txt` beside every haplotype's `_clean.txt` |
+| `scan_strand_mirroring.py` | Tests the strand-mirroring finding across every bird, picks the real call of each mirrored pair, and reports MinDir before and after. `--write-genes` makes a de-mirrored table for the MinDir figure; `--clean-files` writes a de-mirrored `combined_genes_{locus}_demirrored.txt` beside every haplotype's `_clean.txt`; `--examples` dumps one haplotype's calls and a couple of mirrored pairs, residue by residue, for `plot_demirroring_example.R` |
 | `reviewer_response.md` | Draft response text, the figure legend, and what to settle before submitting |
+| `plot_demirroring_example.R` | Draws the before/after figure: a window of the chicken IGH V region with the raw calls over the genes that survive, then two mirrored pairs to scale with both calls translated, so a reader can see that only one of the two reads as a V framework |
 | `plot_repeat_alignment.R` | Draws the figures: the three-panel **zoom** (dot plot, readable bases, V-gene identities), plus a map of the repeat, the whole arm alignment base by base, and the paired V genes |
 
 Nothing here is in the Snakemake workflow. It is a per-figure tool, run by hand
@@ -92,7 +93,17 @@ square, so the height has to be whatever A's share of the width makes it, and
 `widths = c(1, 1.35)` in `plot_zoom()` splits the two columns. A's colour bar
 sits under its axis rather than beside it, so the square gets the whole column
 width. `ZOOM_PNG_PX` (1472) is the exact pixel width of the PNG, and the dpi is
-derived from it; the SVG is vector and ignores it. `FIG_SCALE` scales the titles
+derived from it; the SVG is vector and ignores it. `save_pair()` writes the
+PNG through ggsave and the SVG through the **cairo** device, because ggsave
+picks svglite for a `.svg` and svglite writes one `font-family` with no
+fallback — any viewer without that exact font drops to a serif, which is why
+these SVGs used to come out looking like Times while their PNGs were fine.
+Cairo draws text as glyph outlines, so the SVG carries the same typeface the
+PNG does; the trade-off is that the text is no longer selectable. The
+base-by-base `arms` and `vpairs` pages opt out (`cairo = FALSE`): they are one
+monospace family throughout, outlining tens of thousands of glyphs would
+multiply the file size, and leaving them as text means the sequence can still
+be copied out. `FIG_SCALE` scales the titles
 and the schematic's labels, which were set for a 7 in figure and are lost on a
 14 in one. `ZOOM_RATIO` fixes the row spacing in C as a multiple of one
 nucleotide's width — without it the three rows spread over whatever height the
@@ -177,20 +188,31 @@ a real check rather than a restatement.
 `polarity` (no call translates, or they tie — the locus polarity below is used),
 `ambiguous` (that too is unavailable).
 
-### Which way the arrows point
+### Why panel B shows a strand sign and not an arrow
 
 `IGHD.csv` gives the D cluster, which fixes the polarity of the locus: a V gene
 in germline orientation transcribes towards D. In every haplotype used here D
 sits downstream of the V cluster (chickadee 3 calls at ~106,844 of 108,443;
-house finch 7 at ~77,484; tawny owl 10 at ~64,240), so **`+` points towards
-IGHD** and panel B draws `+` as a right-pointing arrow. `d_polarity()` works it
-out per repeat and the summary records `d_strand`, `n_d_genes` and `d_midpoint`.
+house finch 7 at ~77,484; tawny owl 10 at ~64,240), so `+` points towards IGHD.
+`d_polarity()` works it out per repeat and the summary records `d_strand`,
+`n_d_genes` and `d_midpoint`.
 
-Note the one subtlety: arm B is drawn reverse complemented, so its *coordinates*
-run right to left while its *arrows* keep locus orientation. An arrow therefore
-always means the same thing — `+`, towards IGHD — on both arms. The resolved
-strands alternate the way the locus does: chickadee arm A reads `- + - + - + -`,
-tawny owl arm A `- + - + - + - +`.
+Panel B used to draw that as an arrow, `+` pointing right on both arms. It
+does not work. Arm B is drawn reverse complemented, so its *coordinates* run
+right to left, and it is folded round to meet arm A — any arrow in that arm is
+read against whichever frame the eye picks, and unfolding the hairpin would
+send every arm-B arrow the other way. The arrow was correct about the genome
+and wrong about the page.
+
+**Panel B now writes the strand itself on each gene box**, `+` or `−`. That is
+a property of the gene in the assembly, not of the drawing, so no frame is
+involved, and it says the thing the panel is for: a gene and its inverted copy
+sit on opposite strands, so the pairs joined by ribbons read `+/−` or `−/+`.
+The resolved strands alternate the way the locus does: chickadee arm A reads
+`- + - + - + -`, tawny owl arm A `- + - + - + - +`.
+
+The `map` panel keeps its arrows — it draws the whole locus in one coordinate
+frame, where a direction means one thing.
 
 **Pair genes by alignment column, not by sequence identity.** Picking each
 gene's most similar partner anywhere in the other arm answers a different
@@ -685,3 +707,122 @@ Undecided positions are dropped. `--keep-undecided` keeps them, tagged, which
 makes the file a complete audit of the original rather than a clean gene list.
 An index of what was written per haplotype lands at
 `INPUT_DIR/combined_genes_IGH_demirrored_index.tsv`.
+
+### The before/after figure (`--examples` + `plot_demirroring_example.R`)
+
+A reviewer asked to *see* the mirroring rather than be told its size. Two
+commands:
+
+```bash
+conda activate snakemake
+python repeat_alignment/scan_strand_mirroring.py \
+  -i /local/storage/kav67/clean_birds \
+  -g /local/storage/kav67/clean_birds/gene_list-igl_h3_n7.csv --locus IGH \
+  --examples Landfowl/White_Leghorn_Layer_Chicken/bGalGal1_pri
+```
+
+```bash
+conda activate bird_ig && Rscript repeat_alignment/plot_demirroring_example.R
+```
+
+→ `figures/repeat_alignment/bGalGal1_pri_IGH_demirroring_example.{png,svg}`.
+
+`--examples` writes two tables into the haplotype's `repeat_alignment/` folder,
+the same place `extract_repeat_alignment.py` writes, so no data lands in the
+repo:
+
+| File | What it is |
+| --- | --- |
+| `{hap}_{locus}_demirror_calls.tsv` | every V call on the contig: span, strand, framework-motif score, stop count, the two k-mer homology scores, the position it merged into, `StrandSource`, and whether it survived |
+| `{hap}_{locus}_demirror_residues.tsv` | the example calls translated, one row per residue, with the framework motifs marked |
+
+`--example-contig` picks the contig (default: the one with the most V calls),
+`--example-positions L8,L9` names the pairs, and `--example-n` says how many to
+pick when they are not named. The automatic choice ranks a pair on the gap in
+framework motifs between its two calls, then on whether only the surviving call
+carries an RSS heptamer, then on how far the two overlap. The RSS is the
+tie-breaker worth having: the motifs and the k-mer homology both read the
+call's own sequence and are two views of one test, while the heptamer
+downstream of the gene is independent of both.
+
+Three things the figure is built to say, in order:
+
+1. **The pairs are the rule, not an occasional glitch.** Panel A puts the raw
+   calls over the surviving genes in one window, and the shading marks every
+   position holding two calls. Across the manuscript set 58% of IGH V positions
+   hold two calls and **every one of those holds one on each strand** —
+   4,785 of 4,785.
+2. **One call of a pair is not a V gene.** Panels B and C translate both calls
+   in their own best reading frame. One carries the frameworks and no stop
+   codon; the other carries neither, and its k-mers match real V sequence only
+   once reverse complemented.
+3. **Which call survives is not a constant.** B keeps the `+` call and C the
+   `−` call, two positions 900 bp apart. That is why the inflation does not
+   cancel out of a count: per haplotype the kept fraction runs 15%–80%.
+
+Two choices to defend if asked:
+
+- **Each dropped call is printed in its own best frame** — most motifs, then
+  fewest stops — not in the frame that makes it look worst. The panel is the
+  most generous reading the call has.
+- **FR1 is never marked.** `V_MOTIFS` scores FR1 as `[LV]ESGG` and chicken's
+  framework 1 reads `LDESGG`, so a chicken V call scores at most 2 of 3. The
+  pattern is left alone on purpose: it is what every de-mirroring decision in
+  the manuscript was made with, and widening it now would mean re-running all
+  of it. It costs nothing here — the mirror of each pair scores 0 either way,
+  and the pairs are actually decided on k-mer homology, which does not
+  translate anything. The figure says this in a footnote because a reader who
+  spots `LDESGG` unhighlighted will otherwise assume the panel is wrong.
+
+`WINDOW` in the R script sets panel A's span. 5 kb is about the limit: wider
+and a 105 bp offset stops reading as an overlap; narrower and there are too few
+pairs to show a pattern. The panel-B and -C schematics draw their arrowheads
+with `arrow()` rather than as tapered polygons, because a 300 bp call fills
+most of a 14.72 in panel and a taper of any sensible length in bp comes out as
+a wedge several inches long.
+
+## Text size, and why the fold-back figure has its own
+
+`FIG_SCALE` sizes the text of every figure here. The fold-back figure packs
+four panels onto a shorter page than the zoom does, so its text is set a notch
+larger again by `HAIRPIN_TEXT` (1.3). The panels are shared functions, so the
+multiplier cannot be an argument without threading it through every call:
+`.TEXT_MULT` is what they read, `.scale()` and `.zoom_size()` are what they
+call, and `with_text_scale()` raises it for the duration of one figure's build
+and puts it back. **The zoom figure is untouched by this** — verified by
+re-rendering the owl and house finch zooms before and after the change and
+diffing them pixel by pixel.
+
+Bigger letters in the base-by-base panel only have room if there are fewer of
+them, so `HAIRPIN_ZOOM_BP` (125) trims the printed window from the middle, and
+the panel title and its percent identity are **recomputed over the columns
+actually drawn**. The identity is matches over columns where both arms have a
+base, the same way `pick_zoom()` scores a window and the same way LASTZ reports
+one, so the trimmed number stays on the same footing as every other identity in
+the figure. The chickadee window goes 150 bp at 88.0% to 125 bp at 88.8%,
+against 88.29% over the whole repeat — still representative, which is the
+property `--zoom-pick representative` was chosen for. `0` keeps the whole
+window. Panel B's title also has a short form in the fold-back figure
+(`short = TRUE`), because the long one overruns into panel C once the text is
+scaled up.
+
+### Panel C's colours
+
+`HAIRPIN_BY_ID` fills each distribution with the identity colour of its own
+mean, on the reversed-viridis ramp the dot plot and the ribbons use, so the
+panels read as one scale instead of three palettes. The ramp has to run over
+`HAIRPIN_LIMITS` (50–100%) rather than the dot plot's 75–100%: a 15 bp window
+of two diverged arms often shares nothing at all, the three means are 71%, 54%
+and 76%, and squishing them onto a 75% floor paints every violin the same
+yellow. So the ramp is the same and the limits are not, which is why the panel
+now prints each mean as a number — the colour never has to be read as a value.
+
+Two consequences to know:
+
+- **Yellow means ~52% here and 75% in panels A and B.** The printed means and
+  the y axis are what a reader should take the value from. Say so in the
+  legend; the draft in `reviewer_response.md` does.
+- **This diverges from `plots/manuscript/hairpin_identity.R`**, which still
+  draws the same three categories in the flat `#a6cee3` / `#1f78b4` / `#999999`
+  palette. The two figures no longer match. `HAIRPIN_BY_ID <- FALSE` restores
+  the old fills here if the manuscript figure is the one to match.

@@ -32,7 +32,8 @@ conda activate snakemake
 python tree_analyses/population_v_tree.py \
   --dotplot-config /local/storage/kav67/within_species_updated/Songbirds/Woodhouse_scrub_jay/config.csv \
   -o /local/storage/kav67/within_species_updated/Songbirds/Woodhouse_scrub_jay/population_v_tree \
-  --label Woodhouse_scrub_jay_IGH -c 32 --bootstrap 1000
+  --label Woodhouse_scrub_jay_IGH -c 32 --bootstrap 1000 \
+  -g /local/storage/kav67/clean_birds/strand_mirroring_h3n7_genes.csv
 ```
 
 ```bash
@@ -45,7 +46,20 @@ written next to the tree as `{label}_clustering_stats.txt`.
 
 `{label}_composite.svg` is the four-panel reviewer figure, and is what to send.
 Panels A–C are the species named by `DATASET`; panel D puts that species next to
-the other two and is identical in all three files. The composite carries no
+the other two and is identical in all three files. The Woodhouse's copy is the
+one in the manuscript, kept as
+`figures/manuscript_december/extended_figures/within_species_v_genes_Woodhouse_scrub_jay.{svg,png}`
+with its statistics file beside it; the other two species stay in
+`figures/population_v_tree/` as supporting material.
+
+Panel A is a cladogram. `--phylogram` rebuilds it with the real branch lengths,
+writing to `{label}_phylogram_*` so the two sit side by side. It is there to be
+looked at, not to be used: root-to-tip length spans 2.3x (median 0.436, max
+0.989) and one branch alone is half the radius, so 70% of the 850 tips fall in
+the inner half of the disc while `geom_fruit` still places the rings outside the
+longest path. The tips detach from their own ring and the topology collapses
+into the middle. Divergence is reported in the statistics instead, and the
+D-proximal panel keeps its branch lengths. The composite carries no
 overall title — it goes in the figure caption:
 
 | panel | shows |
@@ -106,7 +120,8 @@ for SP in Florida_scrub_jay Island_scrub_jay; do
   python tree_analyses/population_v_tree.py \
     --dotplot-config /local/storage/kav67/within_species_updated/Songbirds/$SP/config.csv \
     -o /local/storage/kav67/within_species_updated/Songbirds/$SP/population_v_tree \
-    --label ${SP}_IGH -c 32 --bootstrap 1000
+    --label ${SP}_IGH -c 32 --bootstrap 1000 \
+    -g /local/storage/kav67/clean_birds/strand_mirroring_h3n7_genes.csv
 done
 
 conda activate bird_ig
@@ -115,7 +130,12 @@ Rscript tree_analyses/plot_population_v_tree.R Florida_scrub_jay
 Rscript tree_analyses/plot_population_v_tree.R Island_scrub_jay
 ```
 
-The three sit at very different points. Woodhouse's scrub-jay carries 852 V
+`-g` points at the **de-mirrored** gene list, the same one `plots/_dataset.R`
+selects with `DEMIRRORED <- TRUE`. The V gene caller writes nearly every IGH
+gene twice, once per strand; see the cross-check at the end of this file for
+what that does and does not change here.
+
+The three sit at very different points. Woodhouse's scrub-jay carries 850 V
 elements of which 89% are a sequence no other bird has, and no sequence is found
 in more than 4 of the 13 birds; the Island scrub-jay carries 744 of which only
 23% are individual-specific, and 7% of its elements are a sequence every one of
@@ -223,3 +243,27 @@ headline phylolm fit has not been re-estimated on verified counts.
 
 Reproduce with `tree_analyses/population_v_tree.py --fasta-only`, which prints
 the drop count and writes `IgBits` into the metadata TSV.
+
+### Cross-check against the de-mirrored calls
+
+`repeat_alignment/scan_strand_mirroring.py` removes the duplicate calls the IGH
+caller writes on the opposite strand, by k-mer homology rather than by protein
+domain. It is an independent criterion, and on the 1,450 IGH V calls of the 13
+Woodhouse's scrub-jays the two land on nearly the same set:
+
+| | kept by de-mirroring | dropped as a mirror |
+|---|---:|---:|
+| **has a Pfam Ig domain** | 850 | 2 |
+| **no Ig domain** | 6 | 592 |
+
+**99.4% agreement.** So the Ig-domain filter was already removing the mirrors,
+and switching this analysis to the de-mirrored list costs it 2 genes out of 852
+— both in the "has a domain, dropped as a mirror" cell. Florida and Island come
+out byte-identical.
+
+That does *not* mean the non-Ig calls are simply V genes stored backwards. Of
+the 592, only 96 (16%) recover a Pfam domain when reverse-complemented and
+re-scanned over three frames. The mirror call is offset 105-200 bp from its
+partner, so its window is not the same gene, which is enough to explain the
+failure either way — the test is not decisive, and the sequence family
+described above still has no positive identification.

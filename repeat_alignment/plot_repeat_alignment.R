@@ -82,6 +82,16 @@ FIG_SCALE       <- 1.35
 # carries 10, 15, 20 and 50, and the result is the same at all four.
 HAIRPIN_WINDOW  <- 15
 HAIRPIN_H_IN    <- 6.4    # four panels: A is narrower but still square
+# The fold-back figure puts four panels on a shorter page than the zoom does,
+# so its text is set a notch larger again. This multiplies FIG_SCALE and
+# ZOOM_SIZE for that figure only -- the zoom figure, which is the manuscript
+# one, is left exactly as it was.
+HAIRPIN_TEXT    <- 1.3
+# ... and the printed window is trimmed to this many alignment columns there,
+# because the letters only have room to grow if there are fewer of them. 0
+# keeps the whole window. The slice is taken from the middle, and the panel
+# title and identity are recomputed over what is actually drawn.
+HAIRPIN_ZOOM_BP <- 125
 DOT_LABEL_V     <- TRUE   # label the V genes on the dot plot axes
 # Everything the subtitles used to say belongs in the figure legend, not on the
 # panels -- see the legend draft in reviewer_response.md. TRUE puts them back on
@@ -125,14 +135,44 @@ MISMATCH  <- "#c44536"
 GAP_COL   <- "#4F4F4F"   # gaps: dark, so they read against either arm
 MATCH_COL <- "#dfe8f0"
 MARK_COL  <- "#D55E00"   # the orange the mindir tree marks clades with
-# plots/manuscript/hairpin_identity.R's own colours, in its own order, so the
-# fold-back panel and the manuscript's hairpin figure read the same way
-HAIRPIN_COLS <- c("#a6cee3", "#1f78b4", "#999999")
+# The fold-back panel fills each distribution with the identity colour of its
+# own MEAN, on the same reversed-viridis ramp the dot plot and the ribbons use,
+# so the three panels of the figure read as one scale rather than three
+# palettes. The ramp has to start lower than the dot plot's 75% floor, because
+# these windows reach down to 0% -- a 15 bp window of two diverged arms often
+# shares nothing at all -- and squishing them all onto 75% would paint every
+# violin the same yellow. So the ramp is the same, the limits are not, and the
+# panel prints each mean as a number so the colour never has to be read as a
+# value.
+#
+# NOTE this diverges from plots/manuscript/hairpin_identity.R, which still uses
+# the three flat colours below for the same three categories.
+HAIRPIN_COLS   <- c("#a6cee3", "#1f78b4", "#999999")   # the old flat palette
+HAIRPIN_LIMITS <- c(50, 100)   # whole-inversion identity bottoms out at 51.6%
+HAIRPIN_BY_ID  <- TRUE         # FALSE restores HAIRPIN_COLS
 GENE_PLUS <- "grey25"
 GENE_MINUS <- "grey60"
 
 # A panel subtitle, wrapped for its slot -- or nothing, when the text belongs in
 # the figure legend instead.
+
+# Text size is FIG_SCALE everywhere, except inside a figure that asks for more.
+# The panels are shared between the zoom and the fold-back figures, so the
+# multiplier cannot be an argument threaded through all of them without
+# touching every call; .TEXT_MULT is what they read instead, and
+# with_text_scale() raises it for the duration of one figure's build.
+.TEXT_MULT <- 1
+
+.scale      <- function() FIG_SCALE * .TEXT_MULT
+.zoom_size  <- function() ZOOM_SIZE * .TEXT_MULT
+
+with_text_scale <- function(mult, expr) {
+  old <- .TEXT_MULT
+  .TEXT_MULT <<- mult
+  on.exit(.TEXT_MULT <<- old, add = TRUE)
+  force(expr)
+}
+
 panel_sub <- function(txt, slot) {
   if (!PANEL_SUBTITLES) return(NULL)
   paste(strwrap(txt, width = SUB_WRAP[[slot]]), collapse = "\n")
@@ -140,9 +180,9 @@ panel_sub <- function(txt, slot) {
 
 mono <- function(size = BASE_SIZE) {
   theme_void(base_size = 9) +
-    theme(plot.title = element_text(size = 9 * FIG_SCALE, hjust = 0,
+    theme(plot.title = element_text(size = 9 * .scale(), hjust = 0,
                                     colour = "grey10"),
-          plot.subtitle = element_text(size = 7.5 * FIG_SCALE,
+          plot.subtitle = element_text(size = 7.5 * .scale(),
                                        colour = "grey30"),
           plot.margin = margin(6, 10, 6, 10),
           # explicit white, or the SVG is transparent and the letters vanish
@@ -546,8 +586,8 @@ plot_dotplot <- function(prefix, title, mark_rel = NULL) {
   # where the printed window sits on the antidiagonal
   if (!is.null(mark_rel))
     p <- p + geom_point(data = mark_rel, aes(x = x, y = y),
-                        shape = 21, size = 3.4 * FIG_SCALE,
-                        stroke = 0.7 * FIG_SCALE,
+                        shape = 21, size = 3.4 * .scale(),
+                        stroke = 0.7 * .scale(),
                         colour = "grey10", fill = NA)
 
   # y runs top to bottom, as the other dot plots in the manuscript do. This
@@ -562,13 +602,13 @@ plot_dotplot <- function(prefix, title, mark_rel = NULL) {
            format(s$dot_minlen, big.mark = ",")), "dot"),
          x = NULL, y = NULL) +
     theme_bw(base_size = 9) +
-    theme(plot.title = element_text(size = 9 * FIG_SCALE, colour = "grey10"),
-          plot.subtitle = element_text(size = 7 * FIG_SCALE, colour = "grey30"),
+    theme(plot.title = element_text(size = 9 * .scale(), colour = "grey10"),
+          plot.subtitle = element_text(size = 7 * .scale(), colour = "grey30"),
           panel.grid = element_blank(),
-          axis.text = element_text(size = 7 * FIG_SCALE, colour = "grey35"),
+          axis.text = element_text(size = 7 * .scale(), colour = "grey35"),
           legend.position = "right",
-          legend.title = element_text(size = 7 * FIG_SCALE),
-          legend.text = element_text(size = 6.5 * FIG_SCALE),
+          legend.title = element_text(size = 7 * .scale()),
+          legend.text = element_text(size = 6.5 * .scale()),
           legend.margin = margin(0, 0, 0, 0),
           plot.background = element_rect(fill = "white", colour = NA))
 }
@@ -576,11 +616,23 @@ plot_dotplot <- function(prefix, title, mark_rel = NULL) {
 # ------------------------------------------- panel: the printed base window --
 
 #' The 60-100 bp the reviewer asked to be able to read, at a size they can.
-plot_zoom_window <- function(prefix, title) {
+plot_zoom_window <- function(prefix, title, max_cols = 0) {
   s <- read_tbl(prefix, "summary")
   z <- read_tbl(prefix, "zoom")
   if (is.null(s) || is.null(z) || !nrow(z)) return(NULL)
   z <- as.data.table(z)[order(column)]
+  # Trimmed from the middle, so the window stays centred on whatever
+  # --zoom-pick chose. The title and the identity below are then recomputed
+  # over the columns actually drawn -- quoting the untrimmed window's numbers
+  # against a shorter stretch of bases is exactly the kind of mismatch a
+  # reviewer catches.
+  n_full <- nrow(z)
+  if (max_cols > 0 && n_full > max_cols) {
+    from <- (n_full - max_cols) %/% 2 + 1
+    z <- z[from:(from + max_cols - 1)]
+  }
+  ungapped <- sum(!(z$base_a == "-" | z$base_b == "-"))
+  pid <- 100 * sum(z$match) / max(ungapped, 1)
   z[, i := .I]
   wrap <- if (ZOOM_WRAP > 0) ZOOM_WRAP else nrow(z)
   z[, block := ((i - 1) %/% wrap) + 1]
@@ -607,13 +659,15 @@ plot_zoom_window <- function(prefix, title) {
   # of it. Hanging them off the left pushed the sequence itself inwards, so the
   # bases no longer lined up with the panel title; above the block they cost no
   # horizontal room and the first base sits flush with the title.
-  lab_cex <- ZOOM_SIZE * 0.85
+  lab_cex <- .zoom_size() * 0.85
   ends <- z[, .(rel_a = rel_a[1], rel_b = rel_b[1],
                 y_lab = -((block[1] - 1) * (2 + gap_rows) - 0.25)), by = block]
   ends[, lab_a := paste("arm A", format(rel_a, big.mark = ","))]
   ends[, lab_b := paste("arm B", format(rel_b, big.mark = ","))]
-  # mono glyphs in the label are ~0.85 of a sequence column wide
-  ends[, x_b := 1 + (nchar(lab_a) + 3) * 0.85]
+  # Arm B's label goes UNDER the block, below the match line, because arm B is
+  # the lower of the two sequences. Both labels beside each other on top left
+  # it ambiguous which coordinate belonged to which row.
+  ends[, y_lab_b := -((block - 1) * (2 + gap_rows) + 3.7)]
 
   ggplot() +
     geom_rect(data = z[!is.na(fill)],
@@ -621,26 +675,26 @@ plot_zoom_window <- function(prefix, title) {
                   fill = fill), alpha = 0.45) +
     scale_fill_identity() +
     geom_text(data = rows, aes(x = x, y = y, label = base),
-              family = "mono", size = ZOOM_SIZE, colour = "grey10") +
+              family = "mono", size = .zoom_size(), colour = "grey10") +
     geom_text(data = z, aes(x = x, y = y_tick, label = tick),
-              family = "mono", size = ZOOM_SIZE, colour = "grey45") +
+              family = "mono", size = .zoom_size(), colour = "grey45") +
     geom_text(data = ends, aes(x = 1, y = y_lab, label = lab_a),
               hjust = 0, size = lab_cex, colour = ARM_A_DARK,
               family = "mono") +
-    geom_text(data = ends, aes(x = x_b, y = y_lab, label = lab_b),
+    geom_text(data = ends, aes(x = 1, y = y_lab_b, label = lab_b),
               hjust = 0, size = lab_cex, colour = ARM_B_DARK,
               family = "mono") +
     scale_x_continuous(expand = expansion(add = c(0.6, 0.6))) +
-    scale_y_continuous(expand = expansion(add = c(0.8, 1.4))) +
+    scale_y_continuous(expand = expansion(add = c(0.8, 2.1))) +
     # NOT coord_fixed: a fixed ratio centres the bases inside the panel, which
     # left a gap between the panel title and the first base. Letting x fill the
     # panel aligns the two and spreads the sequence over the full width; the
     # row spacing is set by the y range against the panel's height instead.
     coord_cartesian(clip = "off") +
-    labs(title = sprintf("%s bp of the repeat, base by base", s$zoom_width),
+    labs(title = sprintf("%d bp of the repeat, base by base", nrow(z)),
          subtitle = panel_sub(sprintf(
            "Arm A above, arm B (reverse complemented) below, each row labelled with its locus coordinate. A %s window: %.1f%% identical, against %.1f%% over the whole repeat (%s aligned columns).",
-           s$zoom_pick, s$zoom_percent_identity, s$aln_percent_identity,
+           s$zoom_pick, pid, s$aln_percent_identity,
            format(s$aln_columns - s$aln_gap_columns, big.mark = ",")),
            "zoom")) +
     mono()
@@ -706,21 +760,24 @@ plot_vgene_identity <- function(prefix, title) {
 #' Genes here are V gene *positions*, not V calls. Most positions carry two
 #' overlapping calls on opposite strands; `n_calls` is on the box when it is
 #' more than one, and `gene_positions.tsv` lists which calls went into each.
-#' Which way the D cluster lies from an arm, for the arm label.
+#' Legend for the sign drawn on each V gene box.
 #'
-#' The D cluster sits at one end of the V cluster and fixes the polarity of the
-#' locus: a V gene in germline orientation transcribes towards D. `d_strand` in
-#' the summary is the strand that points that way, so arm A -- drawn forward --
-#' is germline-oriented when its arrows run with it, and arm B, the inverted
-#' copy, runs against it.
+#' Arrows used to be drawn here, pointing towards the D cluster. They had to
+#' go: the two arms are drawn in opposite coordinate frames -- arm A's
+#' coordinates increase left to right, arm B is reverse complemented so its
+#' decrease -- and arm B is folded round to meet arm A, so any arrow is read
+#' against whichever frame the eye picks. Unfolding the hairpin would send
+#' every arm-B arrow the other way.
+#'
+#' The strand itself has no such problem. It is a property of the gene in the
+#' assembly, not of the drawing, and it says the thing the panel is for: a
+#' gene and its inverted copy carry opposite signs, so the pairs that line up
+#' across the ribbons read +/- or -/+.
 d_note <- function(s, arm = "A") {
-  if (is.null(s$d_strand) || is.na(s$d_strand) || !nzchar(as.character(s$d_strand)))
-    return("")
-  sprintf("%s = towards IGHD", if (identical(as.character(s$d_strand), "+"))
-            "\u2192" else "\u2190")
+  "+ / \u2212 = strand in the assembly"
 }
 
-plot_arm_schematic <- function(prefix, title) {
+plot_arm_schematic <- function(prefix, title, short = FALSE) {
   s  <- read_tbl(prefix, "summary")
   gp <- read_tbl(prefix, "arm_gene_pairs")
   pos <- read_tbl(prefix, "gene_positions")
@@ -756,20 +813,14 @@ plot_arm_schematic <- function(prefix, title) {
   # shows the IGHV framework motifs, its mirror shows none. `strand_locus` is
   # the surviving call's strand (`strand_source` says how it was decided).
   #
-  # Arrows are drawn in LOCUS orientation: '+' points right, towards the D
-  # cluster, because D sits downstream of the V cluster. Neighbouring genes
-  # therefore alternate wherever the locus alternates, which is the whole
-  # point of showing them.
-  inset <- 0.12
-  arrows <- pos[!is.na(strand_locus), .(
-    x    = ifelse(strand_locus == "+",
-                  column_start + inset * (column_end - column_start),
-                  column_end   - inset * (column_end - column_start)),
-    xend = ifelse(strand_locus == "+",
-                  column_end   - inset * (column_end - column_start),
-                  column_start + inset * (column_end - column_start)),
-    y = y, yend = y)]
-  if (!nrow(arrows)) arrows <- NULL
+  # The sign is the strand in the ASSEMBLY, written on the box rather than
+  # drawn as a direction -- see d_note() for why an arrow cannot be read here.
+  # Neighbouring genes therefore alternate wherever the locus alternates, which
+  # is the whole point of showing them, and paired genes read opposite.
+  signs <- pos[!is.na(strand_locus), .(
+    x = (column_start + column_end) / 2, y = y,
+    sign = ifelse(strand_locus == "+", "+", "\u2212"))]
+  if (!nrow(signs)) signs <- NULL
 
   # ribbons between paired positions
   gp2 <- gp[!is.na(b_position)]
@@ -820,57 +871,60 @@ plot_arm_schematic <- function(prefix, title) {
                               ymin = y - gh, ymax = y + gh, fill = NULL),
               fill = ifelse(pos$arm == "A", ARM_A, ARM_B),
               colour = "grey25", linewidth = 0.25) +
-    {if (!is.null(arrows)) geom_segment(
-       data = arrows, aes(x = x, xend = xend, y = y, yend = yend),
-       colour = "white", linewidth = 0.55 * FIG_SCALE,
-       arrow = arrow(length = unit(0.055, "in"), type = "closed")) else NULL} +
+    {if (!is.null(signs)) geom_text(
+       data = signs, aes(x = x, y = y, label = sign), colour = "white",
+       fontface = "bold", size = 3.1 * .scale()) else NULL} +
     geom_text(data = pos, aes(x = (column_start + column_end) / 2,
                               y = y + ifelse(arm == "A", gh + 0.13,
                                              -gh - 0.13),
                               label = position_id),
-              size = 2.3 * FIG_SCALE, colour = "grey15") +
+              size = 2.3 * .scale(), colour = "grey15") +
     geom_text(data = gp2, aes(x = xlab, y = ylab,
                               label = sprintf("%.1f%%", identity)),
-              size = 2.2 * FIG_SCALE, colour = "grey10") +
+              size = 2.2 * .scale(), colour = "grey10") +
     geom_text(data = gp2[partial == TRUE],
               aes(x = xlab, y = ylab - 0.16, label = "partial"),
-              size = 1.8 * FIG_SCALE, colour = "grey45", fontface = "italic") +
+              size = 1.8 * .scale(), colour = "grey45", fontface = "italic") +
     # locus coordinates: arm A increases, arm B decreases
     geom_text(data = ax, aes(x = column, y = yA + gh + 0.42,
                              label = format(rel_a, big.mark = ",")),
-              size = 2 * FIG_SCALE, colour = ARM_A_DARK) +
+              size = 2 * .scale(), colour = ARM_A_DARK) +
     geom_text(data = ax, aes(x = column, y = yB - gh - 0.42,
                              label = format(rel_b, big.mark = ",")),
-              size = 2 * FIG_SCALE, colour = ARM_B_DARK) +
+              size = 2 * .scale(), colour = ARM_B_DARK) +
     annotate("text", x = 1, y = yA + gh + 0.78, hjust = 0,
-             size = 2.4 * FIG_SCALE,
+             size = 2.4 * .scale(),
              colour = ARM_A_DARK, fontface = "bold",
              label = sprintf("arm A  %s\u2013%s  \u2192",
                              format(s$arm_a_start, big.mark = ","),
                              format(s$arm_a_end, big.mark = ","))) +
-    annotate("text", x = n, y = yA + gh + 0.78, hjust = 1,
-             size = 2.2 * FIG_SCALE, colour = "grey30",
-             label = d_note(s, "A")) +
+
     annotate("text", x = 1, y = yB - gh - 0.78, hjust = 0,
-             size = 2.4 * FIG_SCALE,
+             size = 2.4 * .scale(),
              colour = ARM_B_DARK, fontface = "bold",
              label = sprintf("arm B  %s\u2013%s  \u2190 rev. comp.",
                              format(s$arm_b_end, big.mark = ","),
                              format(s$arm_b_start, big.mark = ","))) +
+    # The key gets a line of its own under the arm B label. Beside either arm
+    # label it ran into the coordinate range as soon as panel C took more width.
+    annotate("text", x = n, y = yB - gh - 1.14, hjust = 1,
+             size = 2.2 * .scale(), colour = "grey30",
+             label = d_note(s, "A")) +
     geom_path(data = loop, aes(x = x, y = y), colour = "grey45",
               linewidth = 0.4, linejoin = "round") +
     geom_text(data = sp_txt, aes(x = x, y = y, label = label), angle = 90,
-              size = 2.1 * FIG_SCALE, colour = "grey35") +
+              size = 2.1 * .scale(), colour = "grey35") +
     scale_colour_manual(values = c(A = ARM_A, B = ARM_B), guide = "none") +
     scale_fill_viridis_c(option = "D", direction = -1, guide = "none",
                          limits = c(min(85, min(gp2$identity)), 100)) +
     # the spacer bracket and its label hang off the right end, so the left
     # needs the same room back or the two arms sit off-centre under C
     scale_x_continuous(expand = expansion(mult = x_pad)) +
-    coord_cartesian(ylim = c(yB - gh - 1.05, yA + gh + 1.05)) +
-    labs(title = "The two arms aligned, with their V genes",
+    coord_cartesian(ylim = c(yB - gh - 1.34, yA + gh + 1.05)) +
+    labs(title = if (short) "The two arms aligned, with V genes" else
+                  "The two arms aligned, with their V genes",
          subtitle = panel_sub(sprintf(
-           "%s V gene positions per arm (from %s and %s overlapping calls). Each arm-A position faces the arm-B position aligned to it, labelled with identity over the columns they share. One arrow per gene gives its orientation along the locus, with a right-pointing arrow reading towards the D cluster. Where the caller reports a gene on both strands, the one that translates into the IGHV frameworks is drawn. Dark ticks mark columns where that arm carries a gap.",
+           "%s V gene positions per arm (from %s and %s overlapping calls). Each arm-A position faces the arm-B position aligned to it, labelled with identity over the columns they share. The sign on a gene is the strand it sits on in the assembly: arm B is drawn reverse complemented, so a direction on the page would mean different things in the two arms, while a gene and its inverted copy always read opposite signs. Where the caller reports a gene on both strands, the one that translates into the IGHV frameworks is drawn. Dark ticks mark columns where that arm carries a gap.",
            s$n_positions_a, s$n_genes_a, s$n_genes_b), "vgene"),
          x = NULL, y = NULL) +
     mono()
@@ -901,21 +955,34 @@ plot_hairpin <- function(prefix, title) {
   long <- long[!is.na(identity)]
   long[, what := factor(what, levels = lab)]
 
+  means <- long[, .(mu = mean(identity)), by = what]
+  means[, fill := if (HAIRPIN_BY_ID)
+    vapply(mu, function(m) DOT_PAL(
+      (min(max(m, HAIRPIN_LIMITS[1]), HAIRPIN_LIMITS[2]) - HAIRPIN_LIMITS[1]) /
+        diff(HAIRPIN_LIMITS)), "") else HAIRPIN_COLS[seq_len(.N)]]
+  means[, y_lab := max(long$identity) + 12]
+  fills <- setNames(means$fill, as.character(means$what))
+
   ggplot(long, aes(x = what, y = identity, fill = what)) +
-    geom_violin(trim = FALSE, alpha = 0.6) +
+    geom_violin(trim = FALSE, alpha = 0.75) +
     geom_boxplot(width = 0.2, colour = "black", alpha = 0.7,
                  outlier.shape = NA, linewidth = 0.3) +
-    scale_fill_manual(values = setNames(HAIRPIN_COLS, lab), guide = "none") +
-    scale_y_continuous(labels = function(v) paste0(v, "%")) +
+    geom_text(data = means, inherit.aes = FALSE,
+              aes(x = what, y = y_lab, label = sprintf("%.0f%%", mu)),
+              size = 2.4 * .scale(), colour = "grey20", fontface = "bold") +
+    scale_fill_manual(values = fills, guide = "none") +
+    scale_y_continuous(breaks = seq(0, 100, 20),
+                       labels = function(v) paste0(v, "%"),
+                       expand = expansion(mult = c(0.04, 0.10))) +
     labs(title = "Identity across regions",
          subtitle = panel_sub(sprintf(
-           "All %s diagonal inversions in the IGH dataset. The centre of the alignment is the putative hairpin tip; the random window is the same width elsewhere in the same alignment.",
+           "All %s diagonal inversions in the IGH dataset. The centre of the alignment is the putative hairpin tip; the random window is the same width elsewhere in the same alignment. Each distribution is filled with the identity colour of its mean, printed above it, on the ramp used in A and B extended down to 50%%.",
            format(nrow(all), big.mark = ",")), "hairpin"),
          x = NULL, y = NULL) +
     theme_classic(base_size = 9) +
-    theme(plot.title = element_text(size = 9 * FIG_SCALE, colour = "grey10"),
-          plot.subtitle = element_text(size = 7 * FIG_SCALE, colour = "grey30"),
-          axis.text = element_text(size = 7 * FIG_SCALE, colour = "grey25"),
+    theme(plot.title = element_text(size = 9 * .scale(), colour = "grey10"),
+          plot.subtitle = element_text(size = 7 * .scale(), colour = "grey30"),
+          axis.text = element_text(size = 7 * .scale(), colour = "grey25"),
           plot.background = element_rect(fill = "white", colour = NA))
 }
 
@@ -945,19 +1012,22 @@ plot_hairpin_figure <- function(prefix, title) {
   if (is.null(s) || is.null(z) || !nrow(z)) return(NULL)
   z  <- as.data.table(z)
   if (is.null(read_tbl(prefix, "hairpin"))) return(NULL)   # not a fold-back
-  dp <- plot_dotplot(prefix, title, mark_rel = window_mark(s, z))
-  vg <- plot_arm_schematic(prefix, title)
-  hp <- plot_hairpin(prefix, title)
-  zw <- plot_zoom_window(prefix, title)
+  parts <- with_text_scale(HAIRPIN_TEXT, list(
+    dp = plot_dotplot(prefix, title, mark_rel = window_mark(s, z)),
+    vg = plot_arm_schematic(prefix, title, short = TRUE),
+    hp = plot_hairpin(prefix, title),
+    zw = plot_zoom_window(prefix, title, max_cols = HAIRPIN_ZOOM_BP)))
+  dp <- parts$dp; vg <- parts$vg; hp <- parts$hp; zw <- parts$zw
   if (is.null(dp) || is.null(zw) || is.null(hp) || is.null(vg)) return(NULL)
   # the bases get the full width -- they are the one panel that needs it --
   # and the other three share the row above
   # the dot plot's title is the longest thing in the row, so its column has to
   # be wide enough to hold it or it runs into the next panel's tag
-  top <- dp + vg + hp + plot_layout(widths = c(1.25, 1.2, 0.62))
-  top / zw + plot_layout(heights = c(1, 0.26)) +
+  top <- dp + vg + hp + plot_layout(widths = c(1.20, 1.00, 0.90))
+  top / zw + plot_layout(heights = c(1, 0.30)) +
     plot_annotation(tag_levels = "A") &
-    theme(plot.tag = element_text(size = 10 * FIG_SCALE, face = "bold"))
+    theme(plot.tag = element_text(size = 10 * FIG_SCALE * HAIRPIN_TEXT,
+                                  face = "bold"))
 }
 
 plot_zoom <- function(prefix, title) {
@@ -981,10 +1051,38 @@ plot_zoom <- function(prefix, title) {
     out <- dp + right + plot_layout(widths = c(1, 1.15))
   }
   out + plot_annotation(tag_levels = "A") &
-    theme(plot.tag = element_text(size = 10 * FIG_SCALE, face = "bold"))
+    theme(plot.tag = element_text(size = 10 * .scale(), face = "bold"))
 }
 
 # ------------------------------------------------------------------- saving --
+
+#' Write a plot as both a PNG and an SVG that look the same.
+#'
+#' ggsave picks svglite for a .svg, and svglite writes one font-family with no
+#' fallback. Any viewer without that exact font silently drops to its default
+#' serif, which is why the SVGs were coming out looking like Times while the
+#' PNGs were fine. The cairo device draws text as glyph outlines, so the SVG
+#' carries the same typeface the PNG does -- at the cost of the text no longer
+#' being selectable in the file.
+#' cairo = FALSE keeps ggsave's svglite for the base-by-base alignment pages:
+#' they are one monospace family throughout, so the fallback problem does not
+#' bite, outlining tens of thousands of glyphs would multiply the file size,
+#' and leaving the bases as text means the sequence can still be copied out.
+save_pair <- function(path_noext, plot, width, height, png_dpi = 300,
+                      bg = "white", cairo = TRUE) {
+  ggsave(paste0(path_noext, ".png"), plot, width = width, height = height,
+         units = "in", dpi = png_dpi, bg = bg, limitsize = FALSE)
+  if (cairo && isTRUE(capabilities("cairo"))) {
+    grDevices::svg(paste0(path_noext, ".svg"), width = width, height = height,
+                   bg = bg)
+    on.exit(grDevices::dev.off(), add = TRUE)
+    print(plot)
+  } else {
+    ggsave(paste0(path_noext, ".svg"), plot, width = width, height = height,
+           units = "in", dpi = 400, bg = bg, limitsize = FALSE)
+  }
+  invisible(path_noext)
+}
 
 # A block is pg$n_seq sequence rows plus the blank rows between blocks, so the
 # height has to follow the number of sequences, not just the block count --
@@ -996,11 +1094,8 @@ save_alignment <- function(pg, key, what) {
   if (is.null(pg$plot)) return(invisible(NULL))
   width  <- 0.6 + 0.105 * (WRAP_IN + NAME_COLS)
   height <- 1.1 + pg$blocks * (pg$n_seq + BLOCK_PAD) * ROW_IN
-  for (ext in c("svg", "png")) {
-    ggsave(file.path(FIG_DIR, sprintf("%s_%s%s.%s", key, what, pg$tag, ext)),
-           pg$plot, width = width, height = min(height, 200),
-           units = "in", dpi = 300, limitsize = FALSE)
-  }
+  save_pair(file.path(FIG_DIR, sprintf("%s_%s%s", key, what, pg$tag)),
+            pg$plot, width = width, height = min(height, 200), cairo = FALSE)
   cat(sprintf("  %s_%s%s  (%d blocks x %d seqs, %.1f x %.1f in)\n",
               key, what, pg$tag, pg$blocks, pg$n_seq, width, height))
 }
@@ -1019,9 +1114,8 @@ for (i in seq_len(nrow(SAMPLES))) {
   if ("map" %in% DRAW) {
     p <- plot_map(prefix, title)
     if (!is.null(p)) {
-      for (ext in c("svg", "png"))
-        ggsave(file.path(FIG_DIR, sprintf("%s_map.%s", key, ext)), p,
-               width = 9, height = 3.2, units = "in", dpi = 300)
+      save_pair(file.path(FIG_DIR, sprintf("%s_map", key)), p,
+                width = 9, height = 3.2)
       cat("  ", key, "_map\n", sep = "")
     }
   }
@@ -1032,22 +1126,17 @@ for (i in seq_len(nrow(SAMPLES))) {
       zh_in <- if (identical(ZOOM_LAYOUT, "stacked")) ZOOM_HEIGHT_IN else 6.6
       # the PNG is asked for at an exact pixel width, so its dpi follows from
       # the figure's width in inches; the SVG is vector and does not care
-      for (ext in c("svg", "png"))
-        ggsave(file.path(FIG_DIR, sprintf("%s_zoom.%s", key, ext)), p,
-               width = zw_in, height = zh_in, units = "in",
-               dpi = if (ext == "png") ZOOM_PNG_PX / zw_in else 400,
-               bg = "white")
+      save_pair(file.path(FIG_DIR, sprintf("%s_zoom", key)), p,
+                width = zw_in, height = zh_in, png_dpi = ZOOM_PNG_PX / zw_in)
       cat("  ", key, "_zoom\n", sep = "")
     }
   }
   if ("hairpin" %in% DRAW) {
     p <- plot_hairpin_figure(prefix, title)
     if (!is.null(p)) {
-      for (ext in c("svg", "png"))
-        ggsave(file.path(FIG_DIR, sprintf("%s_hairpin.%s", key, ext)), p,
-               width = ZOOM_WIDTH_IN, height = HAIRPIN_H_IN, units = "in",
-               dpi = if (ext == "png") ZOOM_PNG_PX / ZOOM_WIDTH_IN else 400,
-               bg = "white")
+      save_pair(file.path(FIG_DIR, sprintf("%s_hairpin", key)), p,
+                width = ZOOM_WIDTH_IN, height = HAIRPIN_H_IN,
+                png_dpi = ZOOM_PNG_PX / ZOOM_WIDTH_IN)
       cat("  ", key, "_hairpin\n", sep = "")
     }
   }
