@@ -2,6 +2,10 @@
 
 Superseded scripts, kept for reference. Nothing in the pipeline reads them.
 
+One folder here holds figures rather than code: `figures_v1_v2/`, the rendered
+v1 and v2 manuscript figure sets, shelved when `figures/` was trimmed to the
+December and September sets. It has its own README.
+
 | Script | Superseded by | Why |
 |--------|---------------|-----|
 | `create_summary_features.R` | `data_prep/create_summary_tables_clean.R` | Built the index by walking the tree for `refined_ig_loci/summary.csv` files. Wrote to `summary_features_old.csv`, not the name anything reads, and had no filtering for locus or V gene count. |

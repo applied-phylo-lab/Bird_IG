@@ -21,8 +21,9 @@
 #     --examples Landfowl/White_Leghorn_Layer_Chicken/bGalGal1_pri
 # which picks the pairs; --example-positions overrides the choice.
 #
-# Sourced interactively in RStudio; the figure lands in
-# figures/repeat_alignment/.
+# Sourced interactively in RStudio; the figure lands straight in the December
+# manuscript's extended figures,
+# figures/manuscript_december/extended_figures/.
 
 library(data.table)
 library(ggplot2)
@@ -51,12 +52,14 @@ SCAN_TSV  <- file.path(INPUT_DIR, "strand_mirroring_h3n7.tsv")
 SET_TABLE <- file.path(INPUT_DIR, "IGH_VGP_table_v2_demirrored.tsv")
 
 OUT_NAME  <- "demirroring_example"
-WIDTH_IN  <- 14.72     # the repeat_alignment figures' width, so the two match
+WIDTH_IN  <- 14.72     # plot_repeat_alignment.R's width, so the two match
 HEIGHT_IN <- 7.6
 PNG_PX    <- 1472      # exact pixel width of the PNG; the SVG is vector
 # --------------------
 
-FIG_DIR <- file.path(REPO_DIR, "figures", "repeat_alignment")
+# An extended figure of the December manuscript, so it goes straight there,
+# beside the one plot_repeat_alignment.R writes.
+FIG_DIR <- file.path(REPO_DIR, "figures", "manuscript_december", "extended_figures")
 dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
 
 # A call that survives is drawn black, as the de-mirrored gene tracks are, and

@@ -140,7 +140,8 @@ DOTPLOT_ORDERS = config.get("dotplot_orders") or sorted(units["Order"].unique())
 # Stage 7: each table also gets a _published variant.
 SUMMARY_TABLES = [
     f"{INPUT_DIR}/summary_tables/{name}{variant}.csv"
-    for name in ("main_table", "species_summary", "v_gene_table", "d_gene_table")
+    for name in ("main_table", "species_summary", "source_summary",
+                 "v_gene_table", "d_gene_table")
     for variant in ("", "_published")
 ]
 

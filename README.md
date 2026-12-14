@@ -98,12 +98,20 @@ PatchWorkPlot dot plots per order, and the publication-facing tables under
 `summary_tables/`.
 
 Regenerate the graph after changing rules — the targets must be listed, since
-`--rulegraph` only graphs what it's asked for:
+`--rulegraph` only graphs what it's asked for, and `--forceall` is what makes it
+graph the whole pipeline rather than only the rules whose outputs are missing:
 
 ```bash
-snakemake -s workflow/Snakefile --configfile config/config.yaml --rulegraph \
-  -- all dotplots tables fig1c d_genes | dot -Tsvg > docs/workflow_rulegraph.svg
+snakemake -s workflow/Snakefile --configfile config/config.yaml --rulegraph --forceall \
+  -- all tables fig1c d_genes | dot -Tsvg > docs/workflow_rulegraph.svg
 ```
+
+**`dotplots` is deliberately not a target here.** The `dotplots` rule asks for
+`{order}/patchworkplot/{locus}/patchworkplot.pdf` per order, and no rule in
+`rules/dotplots.smk` produces that pattern any more — the per-order `dotplot` and
+`dotplot_config` rules were removed, leaving only the `fig1c_*` pair. Including it
+aborts DAG construction with `MissingInputException`, so the per-order dot plots
+have to be run by hand until that rule is either rewritten or dropped.
 
 ---
 
@@ -125,9 +133,12 @@ branch lengths are identical on all 122 tips the two share.
 | **v1** (submitted) | `vgp_birds.nwk` — 122 tips | `IGH_VGP_table.tsv` — 128 rows | 116 |
 | **v2** (revision) | `vgp_birds_v2.nwk` — 137 tips | `IGH_VGP_table_v2.tsv` — 127 rows | 123 |
 
-**v2 is what the revision uses** — `DATASET <- "v2"` is set in `plots/_dataset.R`
-and `figures/v2/` holds a complete rendered set. v1 is kept for reference and
-still reproduces; switch back by editing that one line.
+**v2 is what the revision uses** — `DATASET <- "v2"` is set in `plots/_dataset.R`.
+The rendered v1 and v2 sets are archived in `archive/figures_v1_v2/`; `figures/`
+itself now carries only the December and September manuscript sets. v1 is kept for
+reference and still reproduces; switch back by editing that one line. A run still
+writes to `figures/{DATASET}/`, so re-rendering v2 recreates a top-level
+`figures/v2/` rather than writing into the archive.
 
 v1: reference copies and the full explanation are in
 `{INPUT_DIR}/frozen_v1_manuscript/`.
@@ -169,8 +180,10 @@ read_support/          HiFi read support for inversion calls (IGV-like figure)
 repeat_alignment/      Inverted repeats: zoomed dot plot, readable bases, V gene identities
 sex_check/             Self-contained ZW read-depth check
 daniel_bird_scripts/   Collaborator scripts (read-only)
-figures/v1/  figures/v2/            Rendered figures per dataset version
+figures/manuscript_december/        The revision's figures (+ extended_figures/)
+figures/manuscript_Sept/            The submitted figures, kept for comparison
 archive/               Superseded and shelved work, each folder with a README
+archive/figures_v1_v2/ The rendered v1 / v2 figure sets
 ```
 
 ---

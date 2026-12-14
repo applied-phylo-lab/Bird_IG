@@ -23,7 +23,8 @@
 # the 139 blocks of the tawny owl arms are ~55 in. Set BLOCKS_PER_PAGE to split
 # the arms panel into numbered pages of a printable height.
 #
-# Sourced interactively in RStudio; figures land in figures/repeat_alignment/.
+# Sourced interactively in RStudio; figures land straight in the December
+# manuscript's extended figures, figures/manuscript_december/extended_figures/.
 
 library(data.table)
 library(dplyr)
@@ -81,17 +82,30 @@ FIG_SCALE       <- 1.35
 # Which of hairpin.py's windows the fold-back panel shows; palindromes.tsv
 # carries 10, 15, 20 and 50, and the result is the same at all four.
 HAIRPIN_WINDOW  <- 15
-HAIRPIN_H_IN    <- 6.4    # four panels: A is narrower but still square
+HAIRPIN_H_IN    <- 6.8    # four panels: A is narrower but still square
 # The fold-back figure puts four panels on a shorter page than the zoom does,
 # so its text is set a notch larger again. This multiplies FIG_SCALE and
 # ZOOM_SIZE for that figure only -- the zoom figure, which is the manuscript
 # one, is left exactly as it was.
 HAIRPIN_TEXT    <- 1.3
+# Panel B used to carry a row of locus coordinates along each arm and a key
+# saying what the +/- in the gene boxes meant. Both are off: the arm labels
+# already give each arm's range and direction, and the legend explains the
+# signs. TRUE puts them back.
+SHOW_ARM_TICKS  <- FALSE
+SHOW_STRAND_KEY <- FALSE
 # ... and the printed window is trimmed to this many alignment columns there,
 # because the letters only have room to grow if there are fewer of them. 0
 # keeps the whole window. The slice is taken from the middle, and the panel
 # title and identity are recomputed over what is actually drawn.
 HAIRPIN_ZOOM_BP <- 125
+# Panel D's letters are set a further notch above the rest of the figure. They
+# are the one thing in it meant to be read base by base, and the panel has the
+# full page width, so the trim above buys the size here.
+HAIRPIN_ZOOM_TEXT <- 1.22
+# How the four panels are arranged; see plot_hairpin_figure() for what each
+# one does. "row3" is the three-across layout.
+HAIRPIN_LAYOUT  <- "row3"
 DOT_LABEL_V     <- TRUE   # label the V genes on the dot plot axes
 # Everything the subtitles used to say belongs in the figure legend, not on the
 # panels -- see the legend draft in reviewer_response.md. TRUE puts them back on
@@ -112,7 +126,10 @@ SUB_WRAP <- if (identical(ZOOM_LAYOUT, "stacked"))
   c(dot = 62, vgene = 52, zoom = 118, hairpin = 40) else
   c(dot = 74, vgene = 86, zoom = 86, hairpin = 46)
 
-FIG_DIR <- file.path(REPO_DIR, "figures", "repeat_alignment")
+# These are extended figures of the December manuscript, so they go straight
+# there rather than into a working folder of their own -- the same routing
+# tree_analyses/plot_population_v_tree.R uses.
+FIG_DIR <- file.path(REPO_DIR, "figures", "manuscript_december", "extended_figures")
 dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
 
 # The dot plot uses the same scale as the PatchWorkPlot figures in the
@@ -135,21 +152,27 @@ MISMATCH  <- "#c44536"
 GAP_COL   <- "#4F4F4F"   # gaps: dark, so they read against either arm
 MATCH_COL <- "#dfe8f0"
 MARK_COL  <- "#D55E00"   # the orange the mindir tree marks clades with
-# The fold-back panel fills each distribution with the identity colour of its
-# own MEAN, on the same reversed-viridis ramp the dot plot and the ribbons use,
-# so the three panels of the figure read as one scale rather than three
-# palettes. The ramp has to start lower than the dot plot's 75% floor, because
-# these windows reach down to 0% -- a 15 bp window of two diverged arms often
-# shares nothing at all -- and squishing them all onto 75% would paint every
-# violin the same yellow. So the ramp is the same, the limits are not, and the
-# panel prints each mean as a number so the colour never has to be read as a
-# value.
+# The colour of a given percent identity, on the scale the dot plot and the
+# ribbons use. One function, so nothing else has to restate the 75-100 mapping.
+id_col <- function(pct) DOT_PAL((pct - DOT_LIMITS[1]) / diff(DOT_LIMITS))
+
+# A ribbon in panel B is that colour drawn at RIBBON_ALPHA over white, which is
+# what makes it pastel rather than the full-strength colour of a dot plot hit.
+RIBBON_ALPHA <- 0.42
+
+# Panel C's three fills.
 #
-# NOTE this diverges from plots/manuscript/hairpin_identity.R, which still uses
-# the three flat colours below for the same three categories.
-HAIRPIN_COLS   <- c("#a6cee3", "#1f78b4", "#999999")   # the old flat palette
-HAIRPIN_LIMITS <- c(50, 100)   # whole-inversion identity bottoms out at 51.6%
-HAIRPIN_BY_ID  <- TRUE         # FALSE restores HAIRPIN_COLS
+# These are CATEGORY colours, not values -- and they used to come from the
+# two ends of panel B's ribbon scale, which invited exactly the reading they
+# are not: a reader who has just taken percentages off that ramp in A and B
+# sees the same purple and yellow in C and looks for a value in them. The y
+# axis is where the value is. So the three are a cool monochrome instead:
+# nowhere on the viridis ramp, nowhere near either arm colour, and no hue that
+# could be mistaken for a percentage, while still sitting with the greys and
+# the pastels the rest of the figure is drawn in.
+HAIRPIN_COLS <- c("#A7BCCF",             # random window: light slate
+                  "#6E8CA6",             # the centre: the same blue, deeper
+                  "#E2E2E2")             # whole inversion: light grey
 GENE_PLUS <- "grey25"
 GENE_MINUS <- "grey60"
 
@@ -172,6 +195,12 @@ with_text_scale <- function(mult, expr) {
   on.exit(.TEXT_MULT <<- old, add = TRUE)
   force(expr)
 }
+
+# Titles are off for the same reason the subtitles are: the figure legend is
+# where a reader looks for what a panel is, and four titles across a 14.72 in
+# page cost height the panels need. TRUE puts them back for working on screen.
+PANEL_TITLES <- FALSE
+panel_title <- function(txt) if (PANEL_TITLES) txt else NULL
 
 panel_sub <- function(txt, slot) {
   if (!PANEL_SUBTITLES) return(NULL)
@@ -578,8 +607,10 @@ plot_dotplot <- function(prefix, title, mark_rel = NULL) {
                            breaks = seq(DOT_LIMITS[1], DOT_LIMITS[2],
                                         length.out = 6),
                            guide = guide_colourbar(raster = FALSE,
-                                                   barwidth = 0.4,
-                                                   barheight = 4.4)) +
+                                                   barwidth = grid::unit(0.13, "in"),
+                                                   barheight = grid::unit(2.3, "in"),
+                                                   ticks.colour = "white",
+                                                   title.position = "left")) +
     coord_fixed(xlim = c(lo - pad, hi + pad), ylim = c(hi + pad, lo - pad),
                 expand = FALSE)
 
@@ -594,8 +625,9 @@ plot_dotplot <- function(prefix, title, mark_rel = NULL) {
   # needs scale_y_reverse; reversing coord_fixed's ylim on its own does nothing.
   p + scale_x_continuous(labels = function(v) sprintf("%.0f kb", v / 1000)) +
     scale_y_reverse(labels = function(v) sprintf("%.0f kb", v / 1000)) +
-    labs(title = sprintf("%s \u2014 self-alignment, %s kb window", title,
-                         format(round((hi - lo) / 1000), big.mark = ",")),
+    labs(title = panel_title(sprintf("%s \u2014 self-alignment, %s kb window",
+                         title,
+                         format(round((hi - lo) / 1000), big.mark = ","))),
          subtitle = panel_sub(sprintf(
            "%s %s. The antidiagonal is the inverted repeat. Ticks are V gene calls, %s in arm A and %s in arm B, at %s positions each. Hits \u2265 %s bp; the circle marks the window printed base by base.",
            s$haplotype, s$contig, s$n_genes_a, s$n_genes_b, s$n_positions_a,
@@ -606,8 +638,17 @@ plot_dotplot <- function(prefix, title, mark_rel = NULL) {
           plot.subtitle = element_text(size = 7 * .scale(), colour = "grey30"),
           panel.grid = element_blank(),
           axis.text = element_text(size = 7 * .scale(), colour = "grey35"),
-          legend.position = "right",
-          legend.title = element_text(size = 7 * .scale()),
+          # Vertical, on the LEFT of the plot. A square panel pays for a
+          # legend in whichever direction it sits, so the one thing that
+          # matters is how much room it takes: the title is rotated to read up
+          # the bar instead of sitting above it, which is what keeps the whole
+          # legend to about half an inch. The column was widened to match, so
+          # the square itself is the size it was with the bar underneath.
+          legend.position = "left",
+          legend.direction = "vertical",
+          legend.box.spacing = unit(3, "pt"),
+          legend.title = element_text(size = 7 * .scale(), angle = 90,
+                                      hjust = 0.5),
           legend.text = element_text(size = 6.5 * .scale()),
           legend.margin = margin(0, 0, 0, 0),
           plot.background = element_rect(fill = "white", colour = NA))
@@ -616,7 +657,7 @@ plot_dotplot <- function(prefix, title, mark_rel = NULL) {
 # ------------------------------------------- panel: the printed base window --
 
 #' The 60-100 bp the reviewer asked to be able to read, at a size they can.
-plot_zoom_window <- function(prefix, title, max_cols = 0) {
+plot_zoom_window <- function(prefix, title, max_cols = 0, top_pad = 2.1) {
   s <- read_tbl(prefix, "summary")
   z <- read_tbl(prefix, "zoom")
   if (is.null(s) || is.null(z) || !nrow(z)) return(NULL)
@@ -659,11 +700,19 @@ plot_zoom_window <- function(prefix, title, max_cols = 0) {
   # of it. Hanging them off the left pushed the sequence itself inwards, so the
   # bases no longer lined up with the panel title; above the block they cost no
   # horizontal room and the first base sits flush with the title.
-  lab_cex <- .zoom_size() * 0.85
-  ends <- z[, .(rel_a = rel_a[1], rel_b = rel_b[1],
+  lab_cex <- .zoom_size() * 0.8
+  # BOTH ends of each row, not just the first. Arm B is drawn reverse
+  # complemented, so its coordinates run DOWN the row while arm A's run up --
+  # printing both ends makes that visible in the numbers themselves rather
+  # than asking the reader to take "rev. comp." on trust. The wording is panel
+  # B's, so the two panels say it the same way -- and like B, neither label
+  # carries an arrow: the arms are folded back on each other, so a direction
+  # on the page would read as the same direction in both.
+  cm <- function(v) format(v, big.mark = ",", trim = TRUE)
+  ends <- z[, .(a1 = rel_a[1], a2 = rel_a[.N], b1 = rel_b[1], b2 = rel_b[.N],
                 y_lab = -((block[1] - 1) * (2 + gap_rows) - 0.25)), by = block]
-  ends[, lab_a := paste("arm A", format(rel_a, big.mark = ","))]
-  ends[, lab_b := paste("arm B", format(rel_b, big.mark = ","))]
+  ends[, lab_a := sprintf("arm A  %s\u2013%s", cm(a1), cm(a2))]
+  ends[, lab_b := sprintf("arm B  %s\u2013%s  rev. comp.", cm(b1), cm(b2))]
   # Arm B's label goes UNDER the block, below the match line, because arm B is
   # the lower of the two sequences. Both labels beside each other on top left
   # it ambiguous which coordinate belonged to which row.
@@ -685,13 +734,14 @@ plot_zoom_window <- function(prefix, title, max_cols = 0) {
               hjust = 0, size = lab_cex, colour = ARM_B_DARK,
               family = "mono") +
     scale_x_continuous(expand = expansion(add = c(0.6, 0.6))) +
-    scale_y_continuous(expand = expansion(add = c(0.8, 2.1))) +
+    scale_y_continuous(expand = expansion(add = c(0.8, top_pad))) +
     # NOT coord_fixed: a fixed ratio centres the bases inside the panel, which
     # left a gap between the panel title and the first base. Letting x fill the
     # panel aligns the two and spreads the sequence over the full width; the
     # row spacing is set by the y range against the panel's height instead.
     coord_cartesian(clip = "off") +
-    labs(title = sprintf("%d bp of the repeat, base by base", nrow(z)),
+    labs(title = panel_title(
+           sprintf("%d bp of the repeat, base by base", nrow(z))),
          subtitle = panel_sub(sprintf(
            "Arm A above, arm B (reverse complemented) below, each row labelled with its locus coordinate. A %s window: %.1f%% identical, against %.1f%% over the whole repeat (%s aligned columns).",
            s$zoom_pick, pid, s$aln_percent_identity,
@@ -786,8 +836,15 @@ plot_arm_schematic <- function(prefix, title, short = FALSE) {
   gp <- as.data.table(gp); pos <- as.data.table(pos); cl <- as.data.table(cl)
 
   n <- s$aln_columns
-  yA <- 1.0; yB <- 0.0; hh <- 0.085      # bar half-height
-  gh <- 0.17                             # gene box half-height
+  # The panel is tall and its contents were not, so a third of it was white.
+  # Everything here is in the same arbitrary y units, which means only the
+  # RATIOS matter -- the panel rescales to whatever ylim ends up being. So the
+  # arms move further apart (yA 1.0 -> 1.15, widening the band the ribbons and
+  # their identities live in) AND the bars and gene boxes grow, while the
+  # padding above and below shrinks. Growing the boxes alone would have been
+  # swallowed by the rescale.
+  yA <- 1.15; yB <- 0.0; hh <- 0.10      # bar half-height
+  gh <- 0.20                             # gene box half-height
 
   # the arms themselves, and where each carries a gap in the alignment
   bars <- data.table(arm = c("A", "B"), y = c(yA, yB))
@@ -832,13 +889,25 @@ plot_arm_schematic <- function(prefix, title, short = FALSE) {
   gp2[, xlab := (a_column_start + a_column_end + b_column_start +
                    b_column_end) / 4]
   setorder(gp2, xlab)
-  gp2[, ylab := 0.5 + ifelse(seq_len(.N) %% 2 == 0, 0.15, -0.15)]
   gp2[, partial := overlap_columns <
         0.5 * pmin(a_column_end - a_column_start, b_column_end - b_column_start)]
+  # One height for every number, written UP the ribbon rather than across it.
+  # Alternating them above and below the midline was what kept them from
+  # colliding, but it made the row read as a zigzag and there was no line to
+  # compare them along. Vertical text fits inside a gene-width ribbon, so they
+  # all sit at the same height, and "partial" goes on the end of the same
+  # string instead of needing a second row of its own.
+  gp2[, ylab := (yA + yB) / 2]
+  gp2[, ident_lab := ifelse(partial, sprintf("%.1f%%  partial", identity),
+                            sprintf("%.1f%%", identity))]
 
   # a handful of locus coordinates along each arm, to show B running backwards
   at <- round(seq(0.09 * n, 0.91 * n, length.out = 5))
   ax <- cl[column %in% at]
+  # the arm label sits above the coordinate ticks when they are drawn, and in
+  # their place when they are not
+  lab_off <- if (SHOW_ARM_TICKS) 0.72 else 0.38
+  y_floor <- yB - gh - lab_off - (if (SHOW_STRAND_KEY) 0.48 else 0.13)
 
   # The two arms are one piece of DNA: arm A runs into the spacer and the spacer
   # runs into arm B. Drawing that join on the right, where the end of arm A and
@@ -858,7 +927,7 @@ plot_arm_schematic <- function(prefix, title, short = FALSE) {
 
   ggplot() +
     geom_polygon(data = rib, aes(x = x, y = y, group = pair, fill = identity),
-                 alpha = 0.42, colour = NA) +
+                 alpha = RIBBON_ALPHA, colour = NA) +
     geom_segment(data = bars, aes(x = 1, xend = n, y = y, yend = y),
                  colour = "grey70", linewidth = 0.3) +
     geom_rect(data = bars, aes(xmin = 1, xmax = n, ymin = y - hh,
@@ -873,56 +942,56 @@ plot_arm_schematic <- function(prefix, title, short = FALSE) {
               colour = "grey25", linewidth = 0.25) +
     {if (!is.null(signs)) geom_text(
        data = signs, aes(x = x, y = y, label = sign), colour = "white",
-       fontface = "bold", size = 3.1 * .scale()) else NULL} +
+       fontface = "bold", size = 3.5 * .scale()) else NULL} +
     geom_text(data = pos, aes(x = (column_start + column_end) / 2,
-                              y = y + ifelse(arm == "A", gh + 0.13,
-                                             -gh - 0.13),
+                              y = y + ifelse(arm == "A", gh + 0.15,
+                                             -gh - 0.15),
                               label = position_id),
-              size = 2.3 * .scale(), colour = "grey15") +
-    geom_text(data = gp2, aes(x = xlab, y = ylab,
-                              label = sprintf("%.1f%%", identity)),
-              size = 2.2 * .scale(), colour = "grey10") +
-    geom_text(data = gp2[partial == TRUE],
-              aes(x = xlab, y = ylab - 0.16, label = "partial"),
-              size = 1.8 * .scale(), colour = "grey45", fontface = "italic") +
+              size = 2.7 * .scale(), colour = "grey15") +
+    geom_text(data = gp2, aes(x = xlab, y = ylab, label = ident_lab),
+              angle = 90, size = 2.5 * .scale(), colour = "grey10") +
     # locus coordinates: arm A increases, arm B decreases
-    geom_text(data = ax, aes(x = column, y = yA + gh + 0.42,
-                             label = format(rel_a, big.mark = ",")),
-              size = 2 * .scale(), colour = ARM_A_DARK) +
-    geom_text(data = ax, aes(x = column, y = yB - gh - 0.42,
-                             label = format(rel_b, big.mark = ",")),
-              size = 2 * .scale(), colour = ARM_B_DARK) +
-    annotate("text", x = 1, y = yA + gh + 0.78, hjust = 0,
-             size = 2.4 * .scale(),
-             colour = ARM_A_DARK, fontface = "bold",
-             label = sprintf("arm A  %s\u2013%s  \u2192",
-                             format(s$arm_a_start, big.mark = ","),
-                             format(s$arm_a_end, big.mark = ","))) +
-
-    annotate("text", x = 1, y = yB - gh - 0.78, hjust = 0,
-             size = 2.4 * .scale(),
+    {if (SHOW_ARM_TICKS) geom_text(
+       data = ax, aes(x = column, y = yA + gh + 0.42,
+                      label = format(rel_a, big.mark = ",")),
+       size = 2 * .scale(), colour = ARM_A_DARK) else NULL} +
+    {if (SHOW_ARM_TICKS) geom_text(
+       data = ax, aes(x = column, y = yB - gh - 0.42,
+                      label = format(rel_b, big.mark = ",")),
+       size = 2 * .scale(), colour = ARM_B_DARK) else NULL} +
+    # Just which arm it is, centred over the bar. The coordinate ranges are
+    # gone: they are in the legend, and here they only competed with the
+    # identities inside the ribbons for the reader's eye. So are the arrows --
+    # the arms are drawn folded back on each other, where a left or right
+    # arrow on the page does not mean the same thing in the two of them, and
+    # "rev. comp." is the honest way to say what arm B is.
+    annotate("text", x = (1 + n) / 2, y = yA + gh + lab_off, hjust = 0.5,
+             size = 3.0 * .scale(),
+             colour = ARM_A_DARK, fontface = "bold", label = "arm A") +
+    annotate("text", x = (1 + n) / 2, y = yB - gh - lab_off, hjust = 0.5,
+             size = 3.0 * .scale(),
              colour = ARM_B_DARK, fontface = "bold",
-             label = sprintf("arm B  %s\u2013%s  \u2190 rev. comp.",
-                             format(s$arm_b_end, big.mark = ","),
-                             format(s$arm_b_start, big.mark = ","))) +
+             label = "arm B \u2013 rev. comp.") +
     # The key gets a line of its own under the arm B label. Beside either arm
     # label it ran into the coordinate range as soon as panel C took more width.
-    annotate("text", x = n, y = yB - gh - 1.14, hjust = 1,
-             size = 2.2 * .scale(), colour = "grey30",
-             label = d_note(s, "A")) +
+    {if (SHOW_STRAND_KEY) annotate(
+       "text", x = n, y = yB - gh - lab_off - 0.36, hjust = 1,
+       size = 2.2 * .scale(), colour = "grey30",
+       label = d_note(s, "A")) else NULL} +
     geom_path(data = loop, aes(x = x, y = y), colour = "grey45",
               linewidth = 0.4, linejoin = "round") +
     geom_text(data = sp_txt, aes(x = x, y = y, label = label), angle = 90,
-              size = 2.1 * .scale(), colour = "grey35") +
+              size = 2.3 * .scale(), colour = "grey35") +
     scale_colour_manual(values = c(A = ARM_A, B = ARM_B), guide = "none") +
     scale_fill_viridis_c(option = "D", direction = -1, guide = "none",
                          limits = c(min(85, min(gp2$identity)), 100)) +
     # the spacer bracket and its label hang off the right end, so the left
     # needs the same room back or the two arms sit off-centre under C
     scale_x_continuous(expand = expansion(mult = x_pad)) +
-    coord_cartesian(ylim = c(yB - gh - 1.34, yA + gh + 1.05)) +
-    labs(title = if (short) "The two arms aligned, with V genes" else
-                  "The two arms aligned, with their V genes",
+    coord_cartesian(ylim = c(y_floor, yA + gh + lab_off + 0.15)) +
+    labs(title = panel_title(
+           if (short) "The two arms aligned, with V genes" else
+             "The two arms aligned, with their V genes"),
          subtitle = panel_sub(sprintf(
            "%s V gene positions per arm (from %s and %s overlapping calls). Each arm-A position faces the arm-B position aligned to it, labelled with identity over the columns they share. The sign on a gene is the strand it sits on in the assembly: arm B is drawn reverse complemented, so a direction on the page would mean different things in the two arms, while a gene and its inverted copy always read opposite signs. Where the caller reports a gene on both strands, the one that translates into the IGHV frameworks is drawn. Dark ticks mark columns where that arm carries a gap.",
            s$n_positions_a, s$n_genes_a, s$n_genes_b), "vgene"),
@@ -955,28 +1024,21 @@ plot_hairpin <- function(prefix, title) {
   long <- long[!is.na(identity)]
   long[, what := factor(what, levels = lab)]
 
-  means <- long[, .(mu = mean(identity)), by = what]
-  means[, fill := if (HAIRPIN_BY_ID)
-    vapply(mu, function(m) DOT_PAL(
-      (min(max(m, HAIRPIN_LIMITS[1]), HAIRPIN_LIMITS[2]) - HAIRPIN_LIMITS[1]) /
-        diff(HAIRPIN_LIMITS)), "") else HAIRPIN_COLS[seq_len(.N)]]
-  means[, y_lab := max(long$identity) + 12]
-  fills <- setNames(means$fill, as.character(means$what))
+  # The fills are already set at the lightness the rest of the figure is drawn
+  # at, so they go on at full opacity -- another alpha would wash them out.
+  fills <- setNames(HAIRPIN_COLS[seq_along(lab)], lab)
 
   ggplot(long, aes(x = what, y = identity, fill = what)) +
-    geom_violin(trim = FALSE, alpha = 0.75) +
-    geom_boxplot(width = 0.2, colour = "black", alpha = 0.7,
+    geom_violin(trim = FALSE, alpha = 1, colour = "grey45", linewidth = 0.3) +
+    geom_boxplot(width = 0.2, colour = "grey20", alpha = 0.7,
                  outlier.shape = NA, linewidth = 0.3) +
-    geom_text(data = means, inherit.aes = FALSE,
-              aes(x = what, y = y_lab, label = sprintf("%.0f%%", mu)),
-              size = 2.4 * .scale(), colour = "grey20", fontface = "bold") +
     scale_fill_manual(values = fills, guide = "none") +
     scale_y_continuous(breaks = seq(0, 100, 20),
                        labels = function(v) paste0(v, "%"),
-                       expand = expansion(mult = c(0.04, 0.10))) +
-    labs(title = "Identity across regions",
+                       expand = expansion(mult = c(0.04, 0.06))) +
+    labs(title = panel_title("Identity across regions"),
          subtitle = panel_sub(sprintf(
-           "All %s diagonal inversions in the IGH dataset. The centre of the alignment is the putative hairpin tip; the random window is the same width elsewhere in the same alignment. Each distribution is filled with the identity colour of its mean, printed above it, on the ramp used in A and B extended down to 50%%.",
+           "All %s diagonal inversions in the IGH dataset. The centre of the alignment is the putative hairpin tip; the random window is the same width elsewhere in the same alignment. The two windows are drawn in the well-matched and poorly-matched ribbon colours of panel B; the whole inversion is the neutral reference.",
            format(nrow(all), big.mark = ",")), "hairpin"),
          x = NULL, y = NULL) +
     theme_classic(base_size = 9) +
@@ -1015,16 +1077,68 @@ plot_hairpin_figure <- function(prefix, title) {
   parts <- with_text_scale(HAIRPIN_TEXT, list(
     dp = plot_dotplot(prefix, title, mark_rel = window_mark(s, z)),
     vg = plot_arm_schematic(prefix, title, short = TRUE),
-    hp = plot_hairpin(prefix, title),
-    zw = plot_zoom_window(prefix, title, max_cols = HAIRPIN_ZOOM_BP)))
-  dp <- parts$dp; vg <- parts$vg; hp <- parts$hp; zw <- parts$zw
+    hp = plot_hairpin(prefix, title)))
+  # D is built at its own size: it is the only panel whose job is to be read
+  # letter by letter, and it has the whole page width to do it in.
+  #
+  # free(type = "panel", side = "l") is what actually gives it that width.
+  # Patchwork aligns PANEL regions across a design grid, so D -- which spans
+  # every column -- had its left edge pulled in to meet panel A's, i.e. to the
+  # right of A's y axis AND its colour bar. That is about an inch and a half of
+  # blank page before the first base, and it got worse every time the legend
+  # grew. Freeing the left releases D from that alignment; it has no axis of
+  # its own (theme_void), so there is nothing the alignment was buying.
+  zw <- patchwork::free(
+    with_text_scale(HAIRPIN_TEXT * HAIRPIN_ZOOM_TEXT,
+                    plot_zoom_window(prefix, title,
+                                     max_cols = HAIRPIN_ZOOM_BP,
+                                     top_pad = 1.2)),
+    type = "panel", side = "l")
+  dp <- parts$dp; vg <- parts$vg; hp <- parts$hp
   if (is.null(dp) || is.null(zw) || is.null(hp) || is.null(vg)) return(NULL)
   # the bases get the full width -- they are the one panel that needs it --
   # and the other three share the row above
   # the dot plot's title is the longest thing in the row, so its column has to
   # be wide enough to hold it or it runs into the next panel's tag
-  top <- dp + vg + hp + plot_layout(widths = c(1.20, 1.00, 0.90))
-  top / zw + plot_layout(heights = c(1, 0.30)) +
+  # The base-by-base panel wants the full page width in every arrangement:
+  # its letters are a fixed size, so narrowing it means printing fewer bases,
+  # not smaller ones. Only the three panels above it move.
+  #
+  # Each arrangement is a `design` grid rather than nested `+` and `/`
+  # expressions. Patchwork FLATTENS a patchwork used as the left operand
+  # instead of nesting it, so `(A + B + plot_layout(widths = ...)) / C` fails
+  # with "need 4 panels but nrow and ncol provide 2"; a design string has no
+  # such trap, and the column counts read as the relative widths directly.
+  #
+  #   row3      A | B | C across the top          the three-across layout
+  #   rightcol  A on the left, B over C right     B gets the height
+  #   bleft     B on the left, A over C right     B gets the width
+  #   stack     A | B across, C on its own row    C full width
+  #
+  # B holds a schematic with seven labelled genes and five ribbons and is the
+  # panel that suffers first when squeezed; A is square, so every column of
+  # width it gives up is also height off the whole top block.
+  design <- switch(
+    HAIRPIN_LAYOUT,
+    # A gets a wider column than it used to: its colour bar moved underneath
+    # the plot, so the whole column is now the square, and a square panel
+    # turns width into height. C is the narrowest -- three violins and a y
+    # axis is all it holds.
+    row3 = paste(c(rep("AAAAAAAAAAAAAAABBBBBBBBBBBBBBBBBCCCCCCCC", 10),
+                   rep("DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", 3)),
+                 collapse = "\n"),
+    rightcol = paste(c(rep("AAAAAAAAAABBBBBBBBBB", 6),
+                       rep("AAAAAAAAAACCCCCCCCCC", 4),
+                       rep("DDDDDDDDDDDDDDDDDDDD", 3)), collapse = "\n"),
+    bleft = paste(c(rep("BBBBBBBBBBBBAAAAAAAA", 6),
+                    rep("BBBBBBBBBBBBCCCCCCCC", 4),
+                    rep("DDDDDDDDDDDDDDDDDDDD", 3)), collapse = "\n"),
+    stack = paste(c(rep("AAAAAAABBBBBBBBBBBBB", 8),
+                    rep("CCCCCCCCCCCCCCCCCCCC", 5),
+                    rep("DDDDDDDDDDDDDDDDDDDD", 3)), collapse = "\n"),
+    stop("unknown HAIRPIN_LAYOUT: ", HAIRPIN_LAYOUT))
+
+  wrap_plots(A = dp, B = vg, C = hp, D = zw, design = design) +
     plot_annotation(tag_levels = "A") &
     theme(plot.tag = element_text(size = 10 * FIG_SCALE * HAIRPIN_TEXT,
                                   face = "bold"))

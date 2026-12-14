@@ -130,7 +130,7 @@ locus_strand_comp<-ggplot(all_species_data, aes(x = IGH_MinDir, fill = bird)) +
     labels = c("TRUE" = "Bird Species", "FALSE" = "Other Species"),
     name = NULL
   ) +
-  labs(x = "Fraction of genes located on the same strand", y = "Density") +
+  labs(x = "Fractions of V genes sharing the same orientation", y = "Density") +
   theme_classic()+
   theme(axis.title = element_text(size = 14),
         axis.text = element_text(size = 10),
@@ -148,7 +148,7 @@ locus_strand_comp_hist<-ggplot(all_species_data, aes(x = IGH_MinDir, fill = bird
     name = NULL
   ) +
   labs(
-    x = "Fraction of genes located on the same strand",
+    x = "Fractions of V genes sharing the same orientation",
     y = "Count"
   ) +
   theme_classic()+
@@ -175,7 +175,7 @@ IGL_strand<-ggplot(all_species_data, aes(x = IGL_MinDir, fill = bird)) +
     name = NULL
   ) +
   labs(
-    x = "Fraction of genes located on the same strand",
+    x = "Fractions of V genes sharing the same orientation",
     y = "Count"
   ) +
   theme_classic()+
@@ -300,7 +300,14 @@ figure_contig
 # IGL_histograms.svg and IGH_IGL_contig_strand.svg had no counterpart in v1/v2.
 # Both objects are built above; these are the same composites, at the same
 # 1103 x 354 pt canvas as the hand-exported versions.
-figure_igl_hist          <- IGL_length + IGL_strand
+# Panel tags: the IGL composite carries A/B, Figure 1AB does not -- Figure 1's
+# tags are set in the manuscript layout, so adding them here would double them.
+tag_panels <- function(p) {
+  p + plot_annotation(tag_levels = "A") &
+    theme(plot.tag = element_text(size = 16, face = "bold"))
+}
+
+figure_igl_hist          <- tag_panels(IGL_length + IGL_strand)
 figure_igh_igl_contig_sd <- contig_length_p + mind_dir_p
 
 # ---- IGL in its own colour ---------------------------------------------------
@@ -329,9 +336,9 @@ IGL_length_green <- ggplot(all_species_data, aes(x = IGL_TotalLength / 1e6, fill
 IGL_strand_green <- ggplot(all_species_data, aes(x = IGL_MinDir, fill = bird)) +
   geom_histogram(position = "identity", alpha = 0.8, bins = 40) +
   bird_fill(IGL_GREEN) +
-  labs(x = "Fraction of genes located on the same strand", y = "Count")
+  labs(x = "Fractions of V genes sharing the same orientation", y = "Count")
 
-figure_igl_hist_green <- IGL_length_green + IGL_strand_green
+figure_igl_hist_green <- tag_panels(IGL_length_green + IGL_strand_green)
 
 # Contig length: IGH in blue, IGL in green. Only the IGL panel carries the legend,
 # and its "Birds" key is the split green/blue square, saying that both coloured

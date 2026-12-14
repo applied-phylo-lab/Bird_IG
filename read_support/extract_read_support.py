@@ -689,8 +689,16 @@ def main():
         print(f"  {len(segs)} self-alignment hits >= {args.minlen} bp for the dot plot "
               f"({int(segs['inverted'].sum())} inverted)")
 
-    genes = read_gene_bed(os.path.join(hap, f'{contig}_{args.locus}_strand.bed'),
-                          start_pos)
+    # The IGH V caller writes nearly every gene twice, once per strand, so the
+    # plain strand BED draws each one as an overlapping black/grey pair and the
+    # gene count is inflated (162 raw entries against 93 real genes for
+    # bAgePho2_pri). alignment/self_alignment_bed.py --demirrored writes the
+    # collapsed BED alongside the original, so prefer it wherever it exists.
+    gene_bed = os.path.join(hap, f'{contig}_{args.locus}_strand_demirrored.bed')
+    if not os.path.exists(gene_bed):
+        gene_bed = os.path.join(hap, f'{contig}_{args.locus}_strand.bed')
+    print(f"  genes from {os.path.basename(gene_bed)}")
+    genes = read_gene_bed(gene_bed, start_pos)
 
     summary = summarize(feats, all_reads, locus_len, args.min_mapq, args.minlen,
                         args.anchor)

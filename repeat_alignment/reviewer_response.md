@@ -1,6 +1,6 @@
 # Draft response — "the dotplots are too small to see how similar the repeats are"
 
-> Figure: `figures/repeat_alignment/bStrAlu1_pri_IGH_owl_zoom.svg` (180 mm wide)
+> Figure: `figures/manuscript_december/extended_figures/bStrAlu1_pri_IGH_owl_zoom.svg` (180 mm wide)
 > Numbers: `{INPUT_DIR}/Owls/Tawny_Owl/bStrAlu1_pri/repeat_alignment/bStrAlu1_pri_IGH_owl_summary.tsv`
 > and `..._arm_gene_pairs.tsv`
 > Rebuild: the two commands at the top of `repeat_alignment/README.md`
@@ -166,8 +166,10 @@ reading on screen.
 > columns they share; "partial" marks a pair whose spans overlap by less than
 > half the shorter gene. The eight positions pair in exact mirror order, A1 with
 > B8 through A8 with B1. (**C**) Eighty base pairs of the arm alignment, arm A
-> above arm B (reverse complemented) and labelled with their locus coordinates;
-> red marks a mismatch and asterisks mark identical columns. This window is
+> above arm B (reverse complemented); each row is labelled with the locus
+> coordinates of both its ends, so arm B can be seen running backwards along
+> the chromosome (26,886–26,807) while arm A runs forwards (14,526–14,605).
+> Red marks a mismatch and asterisks mark identical columns. This window is
 > gap-free and 88.8% identical, against 89.0% over the 7,432 aligned columns of
 > the whole repeat. Alignments throughout are from the
 > LASTZ self-alignment; identity is calculated over aligned columns.
@@ -185,8 +187,10 @@ the only thing here that is not about this repeat.
 > antidiagonal is the inverted repeat, and it meets the main diagonal because
 > the two arms abut — there is no spacer. The circle marks the window printed
 > in D. (**B**) The two arms as the aligner places them, arm A (45,795–51,044)
-> left to right and arm B (56,293–51,045) reverse complemented, joined at the
-> right where the end of one runs into the start of the other. Boxes are V
+> left to right and arm B (56,293–51,045) reverse complemented — the panel
+> labels name the arms only, since the two are drawn folded back on each
+> other and a direction on the page would not mean the same thing in both —
+> joined at the right where the end of one runs into the start of the other. Boxes are V
 > gene positions, each carrying the strand that gene sits on in the assembly;
 > because arm B is drawn reverse complemented, a gene and its inverted copy
 > read opposite signs. Dark ticks along a bar are alignment columns where that
@@ -198,17 +202,21 @@ the only thing here that is not about this repeat.
 > identity. (**C**) All 15,751 diagonal inversions in IGH across the dataset:
 > identity over the whole inversion, over the 15 bp at the centre of the
 > alignment — the putative hairpin tip — and over a random 15 bp window
-> elsewhere in the same alignment. Each distribution is filled with the
-> identity colour of its own mean, printed above it, on the ramp used in A and
-> B extended down to 50% — these windows reach far below the 75% floor of the
-> dot plot's scale. (**D**) A representative 125 bp window of the arm
-> alignment, arm A above arm B; red marks mismatches and asterisks identical
-> columns. The window is 88.8% identical, against 88.29% over the 5,122
-> ungapped columns of the whole repeat.
+> elsewhere in the same alignment. The two windows share a fill and the
+> whole inversion is the neutral grey reference. The fills are deliberately
+> off the identity scale used in A and B: they identify the comparison, not
+> its value — the distributions themselves are what carry the identities.
+> (**D**) A representative 125 bp window of the arm alignment, arm A above arm
+> B; red marks mismatches and asterisks identical columns. Each row is
+> labelled with the locus coordinates of **both** its ends, so arm B, which is
+> drawn reverse complemented, can be seen running backwards along the
+> chromosome (52,626–52,502) while arm A runs forwards (49,448–49,572). The
+> window is 88.8% identical, against 88.29% over the 5,122 ungapped columns of
+> the whole repeat.
 
 ## Figure legend for the de-mirroring figure (draft)
 
-For `figures/repeat_alignment/bGalGal1_pri_IGH_demirroring_example.png`. This
+For `figures/manuscript_december/extended_figures/bGalGal1_pri_IGH_demirroring_example.png`. This
 one answers "how do you know the duplicate calls are artefacts?", so the legend
 has to carry the evidence, not just name the panels.
 

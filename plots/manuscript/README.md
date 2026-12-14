@@ -11,16 +11,19 @@ exploratory.
 | `manhattan_plot.R` | `manhattan_inversions_bHaeMex1{,_IGL}.svg`, `manhattan_covered_fraction_bHaeMex1.svg`, `manhattan_inversions_bPasDom1{,_marked}.svg`, `manhattan_covered_fraction_bPasDom1.svg`, `manhattan_inversions_bBucCla1{,_marked,_hp}.svg`, `manhattan_covered_fraction_bBucCla1.svg`, `hp_vs_inversions_bBucCla1.svg`, `chrom_size_hp_bBucCla1.svg`, `chrom_hp_inversions_bBucCla1.svg` |
 | `hairpin_identity.R` | `hairpin.svg`, `hairpin_all_windows.svg` |
 | `rss_position_oriented.R` | `IGH_IGL_RSS_pos_oriented.svg` |
+| `species_tree.R` | `species_tree_{informal,taxonomic}.svg` — the 121-tip species tree alone, hanging downwards on a 1472 x 500 canvas, dotted leaders aligning the tips on a common baseline, the five Figure 1C species picked out with a shaded box over the terminal branch and a leader in the same colour. `informal` labels the 13 VGP-table groups of 2+ species (Songbirds, Waterfowl, …), `taxonomic` the 14 Linnaean orders of 2+ species (Passeriformes, Galliformes, …); labels stack onto further rows where the words collide |
 | `rss_correlation.R` | **nothing** — builds `p_combined_simple`, the left panel of the figure above, and is sourced by it |
 
 17 figures per dataset version; a clean run of all six exits 0 for both v1 and v2.
-The revision uses **v2** (`DATASET <- "v2"` in `plots/_dataset.R`); `figures/v2/`
-holds a complete set, including both manhattan panels.
+The revision uses **v2** (`DATASET <- "v2"` in `plots/_dataset.R`);
+`archive/figures_v1_v2/v2/` holds a complete rendered set, including both manhattan
+panels. A fresh run still writes to `figures/{DATASET}/`, not into the archive.
 
 **`figures/manuscript_december/`** is the December revision set: the same v2
 dataset re-rendered on the de-mirrored V gene calls (`DEMIRRORED <- TRUE`, also
-in `_dataset.R`). 24 figures, all six scripts exit 0. Filenames match `figures/v2/`
-one for one, so the two folders diff directly. Send a run somewhere other than
+in `_dataset.R`). 24 figures, all six scripts exit 0. Filenames match
+`archive/figures_v1_v2/v2/` one for one, so the two folders diff directly — that
+diff is the record of what de-mirroring changed. Send a run somewhere other than
 `figures/{DATASET}/` with the environment variable:
 
 ```bash
@@ -409,7 +412,8 @@ near-duplicate per panel.
 ## Switches
 
 - **`plots/_dataset.R`** — `DATASET <- "v1"` or `"v2"`, which resolves the tree,
-  the VGP table and the output directory (`figures/v1/` or `figures/v2/`).
+  the VGP table and the output directory (`figures/v1/` or `figures/v2/` — the
+  previously rendered sets now live in `archive/figures_v1_v2/`).
   Currently **`"v2"`** (the revision). Only `figure_1c.R`, `mindir_tree.R`,
   `rss_correlation.R` and `rss_position_oriented.R` read the tree or table, so
   only their numbers change; `Figure1AB.R`, `manhattan_plot.R` and
@@ -641,6 +645,18 @@ since a panel mixing corrected and uncorrected birds would be worse than one wit
 fewer birds. Bird IGH MinDir median lands at 0.568 against ~1.000 for mammals and
 reptiles, so the contrast holds — narrower than the submitted 0.588 vs 1.000, but
 the same claim.
+
+### Axis wording and panel tags
+
+The MinDir axis in Figure 1B and in the IGL composite reads **"Fractions of V
+genes sharing the same orientation"**. The old wording, "Fraction of genes
+located on the same strand", survives in one place on purpose: `mind_dir_p`, the
+bird-only IGH-vs-IGL panel in `IGH_IGL_contig_strand.svg`, which is a different
+figure and was not part of the relabelling.
+
+`IGL_histograms{,_green}.svg` carry **A/B** tags, applied by `tag_panels()`.
+`Figure1AB_resized.svg` deliberately does not: Figure 1's tags are set in the
+manuscript layout, so tagging here would double them up.
 
 ## MinDir and the IGH strand mirroring
 

@@ -8,7 +8,7 @@ both by showing the bases.
 | Script | What it does |
 | --- | --- |
 | `extract_repeat_alignment.py` | Pulls one inverted repeat's two arms out of a locus, takes LASTZ's own alignment of them, matches each arm-A V gene to its best arm-B partner, and writes the alignments, a windowed dot plot and tidy per-column tables |
-| `scan_strand_mirroring.py` | Tests the strand-mirroring finding across every bird, picks the real call of each mirrored pair, and reports MinDir before and after. `--write-genes` makes a de-mirrored table for the MinDir figure; `--clean-files` writes a de-mirrored `combined_genes_{locus}_demirrored.txt` beside every haplotype's `_clean.txt`; `--examples` dumps one haplotype's calls and a couple of mirrored pairs, residue by residue, for `plot_demirroring_example.R` |
+| `scan_strand_mirroring.py` | Tests the strand-mirroring finding across every bird, picks the real call of each mirrored pair, and reports MinDir before and after. `--write-genes` makes a de-mirrored table for the MinDir figure, with `--undecided drop|one|all` (per locus, e.g. `drop,IGL=one`) deciding what happens to positions no motif could resolve; `--clean-files` writes a de-mirrored `combined_genes_{locus}_demirrored.txt` beside every haplotype's `_clean.txt`; `--examples` dumps one haplotype's calls and a couple of mirrored pairs, residue by residue, for `plot_demirroring_example.R` |
 | `reviewer_response.md` | Draft response text, the figure legend, and what to settle before submitting |
 | `plot_demirroring_example.R` | Draws the before/after figure: a window of the chicken IGH V region with the raw calls over the genes that survive, then two mirrored pairs to scale with both calls translated, so a reader can see that only one of the two reads as a V framework |
 | `plot_repeat_alignment.R` | Draws the figures: the three-panel **zoom** (dot plot, readable bases, V-gene identities), plus a map of the repeat, the whole arm alignment base by base, and the paired V genes |
@@ -17,6 +17,17 @@ Nothing here is in the Snakemake workflow. It is a per-figure tool, run by hand
 for the repeats you want to show, like `sex_check/` and `read_support/`.
 
 ## The figure
+
+> **As of 2026-12-08 this folder ships ONE figure:** the four-panel fold-back
+> figure for the black-capped chickadee,
+> `figures/manuscript_december/extended_figures/bPoeAtr1_alt_IGH_chickhp_hairpin.{png,svg}`, drawn
+> by the `hairpin` entry in `DRAW`. The tawny owl `zoom` and everything else
+> this script can draw were deleted from `figures/`; the code still draws them
+> and `archive/repeat_alignment_other_figures.md` has the commands, the
+> settings they were drawn with and why they existed. **Read the rest of this
+> section as history** — it describes the owl `zoom` as the manuscript figure,
+> which it no longer is.
+
 
 `zoom` is the one to show. The manuscript figure is the **tawny owl**, built at
 180 mm wide by `ZOOM_LAYOUT <- "stacked"`:
@@ -312,8 +323,8 @@ are now dark grey (`GAP_COL`).
 
 Identity keeps the viridis ramp of the PatchWorkPlot figures (75% yellow to
 100% purple) in the dot plot and in the schematic's ribbons, so colour means
-the same thing in both. `HAIRPIN_COLS` is `hairpin_identity.R`'s own palette,
-used unchanged in the fold-back panel.
+the same thing in both. `HAIRPIN_COLS`, the fold-back panel's three fills, is
+deliberately **off** that ramp — see "Panel C's colours" for why.
 
 ## Coordinates
 
@@ -372,7 +383,7 @@ into the repo, prefixed `{Haplotype}_{Locus}_{label}_`:
 | `hairpin_all.tsv` | the whole of `palindromes.tsv`, so the panel can draw the distribution |
 | `candidates.tsv` | every repeat that passed the filters, with `--auto` or `--list` |
 
-Figures land in `figures/repeat_alignment/`.
+Figures land in `figures/manuscript_december/extended_figures/`.
 
 ## Running it
 
@@ -516,8 +527,11 @@ test**, and the bases.
 
 **Panel C is the whole dataset, not this repeat.** It is
 `plots/manuscript/hairpin_identity.R`'s figure redrawn — same violins, same
-boxplots, same three colours (`HAIRPIN_COLS`, taken from that script) — so a
-reader moving between the two reads them the same way. What it shows is all
+boxplots, same three categories — so a reader moving between the two reads
+them the same way. The colours no longer match: that script keeps its flat
+`#a6cee3` / `#1f78b4` / `#999999`, while `HAIRPIN_COLS` here is a cool
+monochrome chosen to stay off the identity ramp. Bring that script onto
+`HAIRPIN_COLS` if the two should agree. What it shows is all
 15,751 diagonal inversions found in **IGH across every bird in the dataset**:
 330 haplotypes, 158 species, 16 orders. `hairpin.py` runs on IGH only. The one
 change from the manuscript version is the axis label: `MiddleIdentity15bp` is
@@ -650,8 +664,24 @@ corrected, so no clade claim can rest on it as it stands.
 `--write-genes` writes `strand_mirroring_IGH_genes.csv` with `gene_list.csv`'s
 own columns plus `StrandSource`, holding one row per gene with the mirrors
 dropped. Point `GENE_LIST_FILE` in `plots/manuscript/mindir_tree.R` at it and
-re-run. `--keep-undecided` adds the uncountable positions back, tagged, for
-auditing; do not count them.
+re-run.
+
+`--undecided` says what happens to the positions no motif could decide:
+
+| mode | what it writes | for |
+|---|---|---|
+| `drop` (default) | one row per decided gene | the MinDir figure, and IGH anywhere |
+| `one` | the undecided positions too, still one row each | counting IGL, where the undecided are mostly real genes |
+| `all` | every call an undecided position had, tagged in `StrandSource` | auditing; do not count them |
+
+The mode can differ per locus -- `--undecided drop,IGL=one` -- and for the
+summary tables it must. IGH is 62.7% mirrored and its undecided positions are
+the wreckage of that (lone calls whose partner went uncalled), so dropping them
+is right. IGL is 1.8% mirrored, and its ~3,900 undecided positions are
+overwhelmingly single calls that simply do not score against an **IGHV**
+framework panel; dropping those would cut a quarter of IGL for a reason that
+has nothing to do with mirroring. `--keep-undecided` is a deprecated alias for
+`--undecided all`.
 
 Outputs land beside the data, under `INPUT_DIR`:
 `strand_mirroring_{locus}.tsv` (per contig), `_species.tsv` (per haplotype,
@@ -703,8 +733,9 @@ rule alone would have thrown out, and keeping them is the point of the
 homology test — but they are also where a false positive would hide, so
 `StrandSource` plus a motif check is the way to audit them.
 
-Undecided positions are dropped. `--keep-undecided` keeps them, tagged, which
-makes the file a complete audit of the original rather than a clean gene list.
+Undecided positions are dropped. `--undecided one` keeps them, one row each;
+`--undecided all` keeps every call they had, tagged, which makes the file a
+complete audit of the original rather than a clean gene list.
 An index of what was written per haplotype lands at
 `INPUT_DIR/combined_genes_IGH_demirrored_index.tsv`.
 
@@ -725,7 +756,7 @@ python repeat_alignment/scan_strand_mirroring.py \
 conda activate bird_ig && Rscript repeat_alignment/plot_demirroring_example.R
 ```
 
-→ `figures/repeat_alignment/bGalGal1_pri_IGH_demirroring_example.{png,svg}`.
+→ `figures/manuscript_december/extended_figures/bGalGal1_pri_IGH_demirroring_example.{png,svg}`.
 
 `--examples` writes two tables into the haplotype's `repeat_alignment/` folder,
 the same place `extract_repeat_alignment.py` writes, so no data lands in the
@@ -802,27 +833,160 @@ one, so the trimmed number stays on the same footing as every other identity in
 the figure. The chickadee window goes 150 bp at 88.0% to 125 bp at 88.8%,
 against 88.29% over the whole repeat — still representative, which is the
 property `--zoom-pick representative` was chosen for. `0` keeps the whole
-window. Panel B's title also has a short form in the fold-back figure
+window. It briefly went to 105 bp to buy the letters more room, and went back
+to 125 once panel D was freed from the grid alignment (below) and got that
+room for nothing.
+
+Panel D is then built at a size of its own: `HAIRPIN_ZOOM_TEXT` (1.22) on top
+of `HAIRPIN_TEXT`, applied in `plot_hairpin_figure()` by building that one
+panel inside a second `with_text_scale()`. It is the only panel meant to be
+read letter by letter and the only one with the whole page width to do it in,
+so the two constants move together: trimming 125 bp to 105 is what buys the
+1.22. Panel B's title also has a short form in the fold-back figure
 (`short = TRUE`), because the long one overruns into panel C once the text is
 scaled up.
 
+### Panel A's colour bar, and why its column is wide
+
+The bar is **vertical, to the left of the plot**, with `identity %` rotated to
+read up it rather than set above it. A square `coord_fixed` panel pays for a
+legend whichever side it sits on — width taken off a square is height off it
+too — so the only thing that matters is how little room the legend takes, and
+rotating the title is what holds the whole thing to about half an inch. It was
+briefly horizontal underneath for the same reason; left with a rotated title
+costs about the same and keeps the row reading left to right. A's column in
+`row3` was widened from 14 to 15 of 40 to pay for it, so the square itself is
+unchanged.
+
 ### Panel C's colours
 
-`HAIRPIN_BY_ID` fills each distribution with the identity colour of its own
-mean, on the reversed-viridis ramp the dot plot and the ribbons use, so the
-panels read as one scale instead of three palettes. The ramp has to run over
-`HAIRPIN_LIMITS` (50–100%) rather than the dot plot's 75–100%: a 15 bp window
-of two diverged arms often shares nothing at all, the three means are 71%, 54%
-and 76%, and squishing them onto a 75% floor paints every violin the same
-yellow. So the ramp is the same and the limits are not, which is why the panel
-now prints each mean as a number — the colour never has to be read as a value.
+`HAIRPIN_COLS` is a cool monochrome: light slate `#A7BCCF` for the random
+window, the same blue deeper at `#6E8CA6` for the centre, and `#E2E2E2` for the
+whole inversion as the neutral reference.
 
-Two consequences to know:
+**These are category colours, not values**, and the point of this palette is
+that they cannot be read as anything else. Two earlier versions both could be:
 
-- **Yellow means ~52% here and 75% in panels A and B.** The printed means and
-  the y axis are what a reader should take the value from. Say so in the
-  legend; the draft in `reviewer_response.md` does.
-- **This diverges from `plots/manuscript/hairpin_identity.R`**, which still
-  draws the same three categories in the flat `#a6cee3` / `#1f78b4` / `#999999`
-  palette. The two figures no longer match. `HAIRPIN_BY_ID <- FALSE` restores
-  the old fills here if the manuscript figure is the one to match.
+1. each violin filled with the colour of **its own mean**, which had to stretch
+   the identity ramp down to 50% to separate the three at all, and so made
+   yellow mean ~52% in C and 75% in A and B;
+2. the two windows taking **the two ends of panel B's ribbon scale** — the
+   purple of the best-matched pair and the yellow of the worst. The mapping was
+   exact and stable across repeats, but that is the problem: a reader who has
+   just taken percentages off that ramp in A and B meets the same purple and
+   yellow in C and looks for a value in them. The means are 71%, 54% and 76%,
+   nothing like the identities those colours stand for in the panels above.
+
+The blues are nowhere on the viridis ramp, nowhere near either arm colour, and
+no hue in them could be mistaken for a percentage. The y axis is where the
+value is. (`pastel()`, which blended a ramp colour toward white to match what a
+ribbon ends up looking like, existed only for version 2 and is gone;
+`RIBBON_ALPHA` stays, because the ribbon geom still uses it.)
+
+`plots/manuscript/hairpin_identity.R` still draws the same three categories in
+the flat `#a6cee3` / `#1f78b4` / `#999999` palette, so the two figures do not
+match. Bring that script onto `HAIRPIN_COLS` if they should.
+
+### Saying that arm B is reverse complemented
+
+The base-by-base panel prints **both ends** of each row's coordinate range, not
+just the first, and tags arm B with the `rev. comp.` that panel B also uses.
+Arm B's coordinates then visibly run *down* the row while arm A's run up
+-- 52,616-52,512 against 49,458-49,562 -- so a reader can see the orientation
+in the numbers instead of taking the label on trust.
+
+**Neither panel draws an arrow.** Both had one (`→` on arm A, `←` on arm B)
+and both lost it for the reason the strand signs are signs and not arrows: the
+arms are drawn **folded back on each other**, so left and right on the page do
+not mean the same direction in arm A and arm B, and an arrow in arm B points
+the wrong way along the chromosome. In D the coordinates carry the direction
+honestly; in B the words do. This is `plot_zoom_window`,
+which the **zoom figure shares**, so the owl and house finch zooms carry the
+same labels now; it is the same ambiguity in the same panel, so they should.
+
+### What panel B no longer carries
+
+Two things were taken off it, both behind flags near the top of the script:
+
+| Flag | Was | Why it is off |
+| --- | --- | --- |
+| `SHOW_ARM_TICKS` | a row of locus coordinates along each arm, arm A's rising and arm B's falling | the arm label above each bar already gives the arm's full range **and** its direction, so the ticks repeated it five times over and crowded the gene labels |
+| `SHOW_STRAND_KEY` | `+ / − = strand in the assembly`, on its own line under arm B | the figure legend is where a reader looks for a key, and the panel is tight once the text is scaled up |
+
+Setting either `TRUE` puts it back; `y_floor` and `lab_off` follow the flags,
+so the panel reflows rather than leaving a dead band where the text was.
+
+Two more things went, with no flag behind them because nothing would want them
+back. The **arm labels** are now just `arm A` and `arm B – rev. comp.`, centred
+over their bars: the coordinate ranges they used to carry are in the figure
+legend, and on the panel they only competed with the identities for the
+reader's eye. And the **identity percentages are written vertically inside the
+ribbons**, all at `(yA + yB) / 2`. They used to alternate above and below the
+midline, which is what kept them from colliding, but it made the row read as a
+zigzag with no line to compare them along; rotated 90° they fit inside a
+gene-width ribbon and sit at one height. `partial` is appended to the same
+string rather than getting a second row of its own.
+
+**This is `plot_arm_schematic()`, which the zoom figure shares**, so the owl and
+house finch zoom panels lost the same two things. That is deliberate — the two
+supplementary figures go to the same reader and should not differ in which
+decorations they carry — but it does mean the previously approved owl zoom has
+changed. Together with the arm-coordinate labels in the bases panel, three
+things moved in that figure this round: no coordinate ticks along the arms, no
+strand key, and both ends of each coordinate range printed in the bases panel.
+
+### Panel B's proportions
+
+Everything in `plot_arm_schematic()` is in arbitrary y units and the panel
+rescales to whatever `ylim` works out to, so **only the ratios matter** —
+enlarging the gene boxes on their own just gets swallowed by the rescale. To
+fill a tall panel that was about a third white, three things moved together:
+the arms apart (`yA` 1.0 → 1.15, which widens the band the ribbons and their
+vertical identities live in), the bars and boxes up (`hh` 0.085 → 0.10, `gh`
+0.17 → 0.20), and the padding down (`lab_off` 0.45 → 0.38, the top pad in
+`coord_cartesian` 0.27 → 0.15, the floor's slack 0.22 → 0.13). The text sizes
+are absolute, not y units, so they were raised separately: gene signs 3.1 →
+3.5, position labels 2.3 → 2.7, ribbon identities 2.2 → 2.5, arm labels 2.6 →
+3.0.
+
+### Why panel D is `free()`d
+
+Patchwork aligns **panel regions** across a `design` grid, not plot edges. D
+spans every column of `row3`, so its left edge was pulled in to meet panel A's
+panel — that is, to the right of A's y axis *and* its colour bar, about an
+inch and a half of blank page before the first base, and it grew every time
+the legend did. `patchwork::free(zw, type = "panel", side = "l")` releases D
+from that alignment. It has no axis of its own (`theme_void`), so the
+alignment was buying nothing. Freeing the left is what let `HAIRPIN_ZOOM_BP`
+go back up to 125 at the larger letter size.
+
+### Arranging the four panels
+
+`HAIRPIN_LAYOUT` picks the arrangement. The base-by-base panel keeps the full
+page width in all of them — its letters are a fixed size, so narrowing it means
+printing fewer bases, not smaller ones — and only the three panels above it
+move:
+
+| `HAIRPIN_LAYOUT` | Top block | Trade-off |
+| --- | --- | --- |
+| `row3` | A \| B \| C across | the default; B is wide but short. Columns 15 / 17 / 8 of 40 |
+| `rightcol` | A on the left, B over C on the right | B gets height, A stays large |
+| `bleft` | B on the left, A over C on the right | B gets the most room of any layout; A shrinks to a thumbnail |
+| `stack` | A \| B across, C on a row of its own | C full width, so its three distributions are far apart |
+
+Each is a patchwork **`design` grid**, not nested `+` and `/` expressions.
+Patchwork *flattens* a patchwork used as the left operand instead of nesting
+it, so `(A + B + plot_layout(widths = ...)) / C` dies with "need 4 panels, but
+together `nrow` and `ncol` only provide 2". A design string has no such trap
+and the column counts read as the relative widths directly.
+
+**Tags follow the order the plots are passed, not the order they appear on the
+page.** `wrap_plots(A = dp, B = vg, C = hp, D = zw)` always tags the dot plot
+"A", so in `bleft`, where the dot plot sits on the right, the page reads B then
+A. Re-order the arguments if that layout is chosen — and then renumber the
+panels in the legend draft.
+
+`PANEL_TITLES` is `FALSE`: the panels carry a tag and nothing else, and the
+figure legend says what each one is. `TRUE` puts the titles back for working on
+screen. Note that the dot plot's title is the only place the species and window
+size were written, so with titles off the legend has to carry them.

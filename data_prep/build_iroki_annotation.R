@@ -27,6 +27,12 @@ SUFFIX    <- ""
 # "NumV_demirrored" also switches the %-on-+-strand bar to the de-mirrored gene
 # files, since counting both halves of every mirrored pair forces that bar to 50%.
 NUMV_COL  <- "NumV"
+# Inversion stats to read. The default counts genes from the mirrored BEDs, so
+# total_genes and genes_on_inv both count each IGH V gene about twice; the
+# _demirrored twin from inversions/summarize_inversions.py --demirrored counts
+# each gene once. Only the gene columns differ -- the inversions themselves come
+# from the alignments and are identical either way.
+INV_FILE  <- NULL
 
 .args <- commandArgs(trailingOnly = TRUE)
 .i <- 1L
@@ -34,13 +40,15 @@ while (.i <= length(.args)) {
   .key <- .args[.i]
   if (.key %in% c("-h", "--help")) {
     cat("Usage: build_iroki_annotation.R [-i INPUT_DIR] [--suffix _v2]",
-        "[--numv-col NumV_demirrored]\n"); quit(status = 0)
+        "[--numv-col NumV_demirrored] [--inversions inversion_stats.tsv]\n")
+    quit(status = 0)
   }
   if (.i == length(.args)) stop("Missing value for argument: ", .key)
   .val <- .args[.i + 1L]
   if (.key %in% c("-i", "--input_dir")) INPUT_DIR <- .val
   else if (.key == "--suffix") SUFFIX <- .val
   else if (.key == "--numv-col") NUMV_COL <- .val
+  else if (.key == "--inversions") INV_FILE <- .val
   else stop("Unknown argument: ", .key)
   .i <- .i + 2L
 }
@@ -48,7 +56,7 @@ dir <- sub("/+$", "", INPUT_DIR)
 
 tree_file  <- file.path(dir, sprintf("vgp_birds%s.nwk", SUFFIX))
 vgp_file   <- file.path(dir, sprintf("IGH_VGP_table%s.tsv", SUFFIX))
-inv_file   <- file.path(dir, "inversion_stats.tsv")
+inv_file   <- if (is.null(INV_FILE)) file.path(dir, "inversion_stats.tsv") else INV_FILE
 for (f in c(tree_file, vgp_file, inv_file)) {
   if (!file.exists(f)) stop("Input not found: ", f)
 }

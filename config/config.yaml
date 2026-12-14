@@ -47,7 +47,7 @@ fig1c_samples:
   - species: European_Golden_Plover
     haplotype: bPluApr1_pri
     label: European Golden Plover
-  - species: White_Leghorn_Chicken
+  - species: White_Leghorn_Layer_Chicken
     haplotype: bGalGal1_pri
     label: White Leghorn Chicken
   - species: Common_Ostrich

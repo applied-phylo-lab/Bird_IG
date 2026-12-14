@@ -301,8 +301,12 @@ def panel_inversions(ax, inv, lo, hi):
 def panel_genes(ax, genes):
     for _, g in genes.iterrows():
         up = g['strand'] == '+'
+        # Both strands black. The grey was there to tell the two halves of a
+        # mirror pair apart while the track was drawn from the un-collapsed
+        # BED; on the de-mirrored BED every tick is a real gene, so strand is
+        # carried by direction alone.
         ax.plot([g['start'], g['start']], [0.12, 0.9] if up else [-0.12, -0.9],
-                color='0.1' if up else '0.7', linewidth=0.7)
+                color='0.1', linewidth=0.7)
     ax.axhline(0, color='0.75', linewidth=0.4)
     ax.set_ylim(-1, 1)
     ax.set_yticks([])

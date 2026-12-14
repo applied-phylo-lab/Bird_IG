@@ -29,6 +29,17 @@ PatchWorkPlot infers orientation from the alignments to the first sample.
 haplotypes in the index, so --species Florida_scrub_jay ... now yields a
 43-sample plot where the published one has three; name the haplotypes to keep
 a hand-picked panel reproducible.
+
+--within-species writes the per-species panels instead of one panel per Order:
+a config per Order/Species under --output_dir, with one row per
+haplotype x contig rather than only the haplotype's highest-NumV contig, and
+SampleID "{Haplotype}.{Contig}" / Label "{Haplotype}". That is the layout the
+within-species dot plots use -- a haplotype whose locus is split across contigs
+contributes one panel per contig, because the split itself is the thing being
+compared. Supersedes archive/within_species_patchworkplot/.
+
+--config-name sets the output filename ("{locus}" is substituted), so a re-run
+can land beside the originals instead of overwriting them.
 """
 
 import argparse
@@ -75,11 +86,19 @@ def build_label(species, haplotype, width=13):
 
 
 def build_rows(df, locus, input_dir, demirrored=False, black=False,
-               orient_by_genes=False, labels=None, haplotype_order=None):
-    sub = (df[df["Locus"] == locus]
-           .sort_values("NumV", ascending=False)
-           .groupby("Haplotype", as_index=False)
-           .first())
+               orient_by_genes=False, labels=None, haplotype_order=None,
+               within_species=False):
+    if within_species:
+        # Every contig, not just the haplotype's best one: where a locus is
+        # split across contigs the split is part of what the panel shows.
+        sub = (df[df["Locus"] == locus]
+               .sort_values(["Haplotype", "Contig"])
+               .reset_index(drop=True))
+    else:
+        sub = (df[df["Locus"] == locus]
+               .sort_values("NumV", ascending=False)
+               .groupby("Haplotype", as_index=False)
+               .first())
 
     # groupby sorts alphabetically. Row order matters with --orient-by-genes:
     # PatchWorkPlot pins the first sample to '+' and ignores its Strand, so the
@@ -126,10 +145,16 @@ def build_rows(df, locus, input_dir, demirrored=False, black=False,
                 print(f"No clear majority V strand for {haplotype} {locus}; "
                       f"orientation left to PatchWorkPlot")
 
+        if within_species:
+            sample_id = f"{haplotype}.{contig}"
+            default_label = haplotype
+        else:
+            sample_id = haplotype
+            default_label = build_label(species, haplotype)
+
         rows.append({
-            "SampleID":   haplotype,
-            "Label":      (labels or {}).get(haplotype,
-                                             build_label(species, haplotype)),
+            "SampleID":   sample_id,
+            "Label":      (labels or {}).get(haplotype, default_label),
             "Fasta":      fasta,
             "Annotation": annotation,
             "Strand":     strand,
@@ -145,7 +170,9 @@ def main():
     parser.add_argument("-i", "--input_dir", required=True,
                         help="Top-level input directory (e.g. /local/storage/kav67/clean_birds)")
     parser.add_argument("-s", "--summary", required=True,
-                        help="Path to summary_features.csv")
+                        help="Path to summary_features.csv, or any "
+                             ".csv/.tsv table with Order/Species/Haplotype/"
+                             "Locus/Contig/NumV")
     parser.add_argument("-o", "--output_dir", required=True,
                         help="Directory to write the config CSV files")
     parser.add_argument("--order",
@@ -173,6 +200,14 @@ def main():
                              "with --demirrored, and only for IGL -- de-mirrored "
                              "IGH is genuinely near 50:50, so a majority there "
                              "is noise")
+    parser.add_argument("--within-species", action="store_true",
+                        help="Write one config per Order/Species under "
+                             "--output_dir, with a row per haplotype x contig "
+                             "and SampleID '{Haplotype}.{Contig}' -- the "
+                             "within-species panel layout")
+    parser.add_argument("--config-name",
+                        help="Output filename, '{locus}' substituted "
+                             "(default: config_strand_{locus}.csv)")
     parser.add_argument("--label", action="append", default=[],
                         metavar="HAPLOTYPE=LABEL",
                         help="Override the generated label for one haplotype; "
@@ -190,7 +225,10 @@ def main():
     if not args.order and not args.species:
         parser.error("one of --order or --species is required")
 
-    df = pd.read_csv(args.summary)
+    # .tsv as well as .csv: the within-species panels are driven by their own
+    # tab-separated haplotype table, not by summary_features.csv.
+    sep = "," if args.summary.endswith(".csv") else "\t"
+    df = pd.read_csv(args.summary, sep=sep)
     if args.species:
         df = df[df["Species"].isin(args.species)]
         missing = set(args.species) - set(df["Species"].unique())
@@ -211,15 +249,35 @@ def main():
 
     os.makedirs(args.output_dir, exist_ok=True)
 
+    name_tpl = args.config_name or "config_strand_{locus}.csv"
+
     loci = ("IGH", "IGL") if args.locus == "both" else (args.locus,)
     for locus in loci:
+        fname = name_tpl.format(locus=locus)
+
+        if args.within_species:
+            # One config per species, each in its own Order/Species folder.
+            for (order, species), grp in df.groupby(["Order", "Species"]):
+                out_df = build_rows(grp, locus, args.input_dir, args.demirrored,
+                                    args.black, args.orient_by_genes, labels,
+                                    args.haplotype, within_species=True)
+                if out_df.empty:
+                    print(f"[{locus}] No rows for {order}/{species}, skipping.")
+                    continue
+                species_dir = os.path.join(args.output_dir, order, species)
+                os.makedirs(species_dir, exist_ok=True)
+                out_path = os.path.join(species_dir, fname)
+                out_df.to_csv(out_path, index=False)
+                print(f"[{locus}] Written {len(out_df)} rows to {out_path}")
+            continue
+
         out_df = build_rows(df, locus, args.input_dir, args.demirrored,
                             args.black, args.orient_by_genes, labels,
                             args.haplotype)
         if out_df.empty:
             print(f"No {locus} rows found for Order='{args.order}', skipping.")
             continue
-        out_path = os.path.join(args.output_dir, f"config_strand_{locus}.csv")
+        out_path = os.path.join(args.output_dir, fname)
         out_df.to_csv(out_path, index=False)
         print(f"[{locus}] Written {len(out_df)} rows to {out_path}")
 

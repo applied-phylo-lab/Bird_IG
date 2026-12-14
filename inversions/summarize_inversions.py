@@ -141,9 +141,11 @@ def process_row(row):
     haplotype = row['Haplotype']
     contig = row['Contig']
 
+    suffix = '_demirrored' if row['Demirrored'] else ''
+
     hap_dir = os.path.join(input_dir, order, species, haplotype)
     aln_path = os.path.join(hap_dir, f'{contig}_{locus}.tsv')
-    bed_path = os.path.join(hap_dir, f'{contig}_{locus}.bed')
+    bed_path = os.path.join(hap_dir, f'{contig}_{locus}{suffix}.bed')
 
     if not os.path.exists(aln_path) or not os.path.exists(bed_path):
         print(f"Skipping {order}/{species}/{haplotype}/{contig}: missing files")
@@ -197,6 +199,16 @@ def main():
                         help="Which locus to process (default: IGH)")
     parser.add_argument('--min_len', type=int, default=250,
                         help="Minimum inversion length to consider (default: 250)")
+    parser.add_argument('--demirrored', action='store_true',
+                        help="Count genes from {contig}_{locus}_demirrored.bed "
+                             "instead of {contig}_{locus}.bed. The IGH caller "
+                             "writes nearly every V gene twice, once per "
+                             "strand, so without this total_genes and "
+                             "genes_on_inv both count each gene about twice. "
+                             "The alignments, and so every inversion column, "
+                             "are untouched either way. Build the BEDs with "
+                             "alignment/self_alignment_bed.py --demirrored "
+                             "--beds-only")
 
     args = parser.parse_args()
 
@@ -210,6 +222,7 @@ def main():
     df['InputDir'] = args.input_dir
     df['Locus'] = args.locus
     df['MinLen'] = args.min_len
+    df['Demirrored'] = args.demirrored
 
     # run in parallel
     with Pool(args.cores) as pool:

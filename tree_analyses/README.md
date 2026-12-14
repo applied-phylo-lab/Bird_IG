@@ -13,7 +13,7 @@ in `workflow/rules/trees.smk`; everything else here is run by hand.
 | `tree_distance_rss.R` | IGH vs IGL distances, and RSS-bearing pairs vs all pairs | no |
 | `tree_plots.R` | Exploratory violins/scatters of the distance table | no |
 | `population_v_tree.py` | **Pooled** V gene tree across the individuals of one population, scoped to a dot plot config; drops calls with no Pfam Ig domain, then annotates RSS, the D-proximal V element and identical sequences shared between birds | no |
-| `plot_population_v_tree.R` | The population tree figure (fan layout, coloured by individual), the four-panel composite, and the within-individual clustering statistics | no |
+| `plot_population_v_tree.R` | The four-panel composite figure and the within-individual clustering statistics | no |
 
 ## Population V gene tree
 
@@ -41,19 +41,26 @@ conda activate bird_ig
 Rscript tree_analyses/plot_population_v_tree.R   # or source it in RStudio
 ```
 
-Figures land in `figures/population_v_tree/`; the statistics are printed and
-written next to the tree as `{label}_clustering_stats.txt`.
+The run writes exactly one figure, the four-panel composite, straight into the
+manuscript's extended figures as
+`figures/manuscript_december/extended_figures/within_species_v_genes_{DATASET}.{svg,png}`.
+The statistics are printed and written next to the tree in the data directory as
+`{label}_clustering_stats.txt`.
 
-`{label}_composite.svg` is the four-panel reviewer figure, and is what to send.
 Panels A–C are the species named by `DATASET`; panel D puts that species next to
-the other two and is identical in all three files. The Woodhouse's copy is the
-one in the manuscript, kept as
-`figures/manuscript_december/extended_figures/within_species_v_genes_Woodhouse_scrub_jay.{svg,png}`
-with its statistics file beside it; the other two species stay in
-`figures/population_v_tree/` as supporting material.
+the other two and is identical whichever species is built. **Only Woodhouse's
+belongs in the manuscript folder** — building Florida or Island leaves a
+composite there under its own name, which should be deleted once it has been
+looked at. There is no longer a staging folder: `figures/population_v_tree/` was
+removed along with the three side figures the script used to emit (the fan on
+its own, the D-proximal sub-tree, the per-individual clustering bars). Those
+were working figures, and their code is archived in commented blocks in the
+script — uncomment them and point `FIG_DIR` somewhere that is not the
+manuscript folder.
 
 Panel A is a cladogram. `--phylogram` rebuilds it with the real branch lengths,
-writing to `{label}_phylogram_*` so the two sit side by side. It is there to be
+writing to `within_species_v_genes_{DATASET}_phylogram.*` so the two sit side by
+side — also in the manuscript folder, so delete it after comparing. It is there to be
 looked at, not to be used: root-to-tip length spans 2.3x (median 0.436, max
 0.989) and one branch alone is half the radius, so 70% of the 850 tips fall in
 the inner half of the disc while `geom_fruit` still places the rings outside the
@@ -65,24 +72,79 @@ overall title — it goes in the figure caption:
 | panel | shows |
 |-------|-------|
 | A | the pooled tree, tips coloured by bird; inner ring = productive with an RSS / productive without / pseudogene, outer ring = sequence identical in another bird |
-| B | the V element at the D/J-proximal end aligned base by base across birds, everything matching the consensus flattened to grey |
+| B | the V element at the D/J-proximal end aligned base by base across birds, everything matching the consensus flattened to a pale background |
 | C | V element counts by the same three classes, and locus span, for every bird in the panel |
-| D | all three scrub-jays on the same three measures — V elements identical in another bird, most widely shared sequence, distinct sequences |
+| D | "Comparison between scrub-jays": all three on the same three measures — V elements identical in another bird, most widely shared sequence, distinct sequences |
+
+**No panel carries a subtitle.** The numbers that used to sit under the headings
+— the gene count, the nearest-relative statistic and its null, B's median
+pairwise identity, and the note that C's labels are the span from the first to
+the last V gene — all belong in the figure caption, and are printed to the
+console and written to `{label}_clustering_stats.txt`. Dropping A's two-line
+subtitle, and pulling its title down into the fan's own top padding with a
+negative bottom margin, is also what lifts the disc: see the layout note below.
 
 A, B and C name the species in their headings; their rows are one bird each but
 carry no sample ids, since the numbers mean nothing to a reader and cost the
-figure a lot of width. **B and C share a row order** — that of the D-proximal
-gene tree, not the alphabetical one — so a row is the same bird in both. B rules
+figure a lot of width. **B and C share a row order** — identity to the
+consensus, most similar at the top, not the D-proximal gene tree and not the
+alphabetical one — so a row is the same bird in both, and the block of clean
+rows at the top of B is how many birds carry essentially the same gene.
+Identity is measured over the columns a row actually covers, and ties go to the
+bird covering more of the alignment, so a short row cannot float to the top on
+its gaps alone. B rules
 a thin line between birds so they can still be counted; it has to be a drawn
 line rather than a gap between tiles, because several birds are all gap at one
 end of the alignment and a gap-separated row would vanish there. RSS no longer gets its own ring of diamonds in A — the
 gene-class ring carries it.
 
-Panel D is one hue in three shades, ordered by how much sharing a species shows,
-so the panel reads as a gradient. Panel A drops the per-bird colour key — the
-tips stay coloured by bird, but the 13-15 entry legend was most of that panel's
-white space — and the composite's layout is nested rather than one grid, so that
-panel D's species names do not reserve a left gutter next to the round fan.
+**Colour.** Each question in the figure gets its own hue, so nothing has to be
+told apart by shade alone across panels. The three gene classes (A's inner ring
+and C's bars) are a ramp, not three qualitative colours, because the classes are
+ordered: can recombine, cannot, not a gene. It is anchored on B's C base —
+`productive (RSS)` is `#172869` itself and `productive (no RSS)` is that same
+colour at 45% alpha, the same ink thinned rather than a lightened or greyed
+substitute, so it cannot drift to a hue of its own. Alpha and not a pre-mixed
+tint, because the ring in A sits on a pale grey background band while the bars
+in C sit on white; over white it resolves to `#969EBB`. `pseudogene` leaves the
+hue altogether for `#D9D9D9`. That grey has a floor: A's outer ring draws
+`individual-specific` in `#f0f0f0`, so a much lighter pseudogene would merge
+the two rings into one pale band. The outer ring stays blue for "this sequence
+is in another bird" (`#2166ac`); it is the one place where two blues sit side
+by side, and what separates them is saturation — the inner ring is thinned ink,
+the outer a saturated mid blue. B's bases are LaCroixColoR's **Pamplemousse**
+— A the beige `#F8CD9C`, C the dark blue `#172869`, G the light blue `#088BBE`,
+T the red `#EA7580` — over a background pale enough that a single base call is
+the only thing with weight on it. The six hexes are written out in the script
+rather than taken from the package, which is a GitHub-only dependency nothing
+else here needs. Beige on that background is the faintest of the four; darken
+`same as consensus` if it has to carry in print. D is built on `#1BB6AF`, the
+one Pamplemousse colour B does not use, in three shades ordered by how much
+sharing a species shows, so the panel reads as a gradient; teal is far enough
+from the blue of the gene-class ramp to keep D from looking like another panel
+about the species named in A–C.
+
+**B has no position axis.** The column index is an artefact of the alignment
+rather than a coordinate in any gene, so it was cut. The counts it used to carry
+are printed as a `[B]` line when the script runs — 13 birds, 315 columns, 119
+variable for Woodhouse's — and belong in the caption.
+
+**The bar panels are `theme_classic`.** C and D draw axis lines and no grid at
+all. Both are horizontal bars whose value is also printed at the end of the bar
+(kb in C, a percentage in D), so a vertical rule behind them was redundant ink.
+`theme_classic` boxes facet strips, so D blanks `strip.background` to keep the
+plain bold strip labels it had under `theme_minimal`. The `_nn_clustering` side
+output was already classic.
+
+**A and C share one key.** Their three gene classes are the same classes in the
+same colours, so only A draws the legend, on two rows under the disc with a
+visible gap between "V gene" and "Sequence" — they answer different questions
+and used to run together as one block. Panel A drops the per-bird colour key —
+the tips stay coloured by bird, but the 13-15 entry legend was most of that
+panel's white space — and the composite's layout is nested rather than one grid,
+so that panel D's species names do not reserve a left gutter next to the round
+fan. D's sample sizes sit under each species name on the axis rather than in a
+subtitle line that had to be matched back to a bar.
 
 **Why panel A is assembled by hand.** The fan implies a fixed aspect ratio, which
 puts `respect = TRUE` on the plot's gtable: the panel is sized by whichever
@@ -94,6 +156,16 @@ patchwork ignores it for this plot, and zero and -65 pt render pixel for pixel
 the same — nor does the column width, nor `hexpand` (`geom_fruit` fixes the x
 scale itself). Mirroring the left slot on the right splits the leftover evenly,
 which both centres the disc and makes it 13% larger, at no cost in width.
+
+The same `respect = TRUE` is why the disc sits where it does vertically. The
+only null *height* slot is **below** the panel, so the leftover drains there and
+the panel is already as high as the layout can put it; the white band over the
+tree is the fan panel's own padding, about 67 pt of it, and reducing the scale
+expansion does not touch it (`geom_fruit` fixes that scale too). Nothing is
+drawn in that band, so the title is pulled 30 pt down into it with a negative
+bottom margin on `plot.title`. That plus the dropped subtitle raises the top of
+the tree by ~190 px at 300 dpi and widens the disc by ~80 px. Going further
+starts to put the title on the outer ring.
 
 That is why `build_composite()` exists instead of one object handed to `ggsave`:
 `ggplotGrob()` measures strings with the *current* device's font metrics, so the

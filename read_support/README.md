@@ -22,7 +22,12 @@ produced by the pipeline:
 
 - `refined_ig_loci/summary.csv` — locus bounds on the contig (`StartPos`/`EndPos`)
 - `{Contig}_{Locus}.tsv` — LASTZ self-alignment, from `alignment/self_alignment_bed.py`
-- `{Contig}_{Locus}_strand.bed` — V gene positions, same script
+- `{Contig}_{Locus}_strand_demirrored.bed` — V gene positions, same script,
+  run with `--demirrored`. Falls back to `{Contig}_{Locus}_strand.bed` where
+  the de-mirrored BED does not exist, but for IGH that fallback is wrong: the
+  caller writes nearly every gene twice, once per strand, so the track draws
+  each gene as an overlapping pair and the count is inflated — 157 entries
+  against 93 real genes for `bAgePho2_pri`
 
 plus a coordinate-sorted, indexed BAM of the assembly's own reads aligned back
 to it. For the red-winged blackbird that is CloseRead's output:
@@ -66,7 +71,7 @@ alternate), nine rows on a shared x axis.
 | MapQ, Mismatch rate, Indels (>2), Soft clipped | the position-wise panels of CloseRead `summary.allreads`, one point per read |
 | reads | the read tiling, packed as IGV does |
 | inversions | coloured by how each one is supported |
-| V genes | ticks, plus strand up and minus strand down |
+| V genes | ticks, all black, plus strand up and minus strand down |
 
 The CloseRead rows read CloseRead's own output files and are drawn with its
 colours, fill steps and alphas copied from
@@ -212,12 +217,11 @@ script first if you want anything other than the three bAgePho2 combinations.
 `MIN_MAPQ` and `MINLEN` there are labels only — they must match what step 1 was
 run with, they do not change the numbers.
 
-Figures land in `figures/read_support/` in the repo:
+The R script's figures are exploratory and are **not kept in the repo**. It
+writes them to `figures/read_support/`, which it creates on demand, so that
+directory is expected to be absent until you run it:
 
 ```
-closeread_combined_bAgePho2.svg          the main figure: CloseRead's QC
-                                         panels over the read tiling and the
-                                         inversions, IGH + IGL pri + IGL alt
 read_support_bAgePho2_pri_IGH.svg        single-locus view, keeps the plain
                                          depth track and the chain line
 read_support_bAgePho2_pri_IGL.svg
@@ -229,8 +233,15 @@ dotplot_bAgePho2_alt_IGL.svg
 read_support_vs_inversion_length.svg     spanning and chain depth vs length
 ```
 
-PNGs are written alongside at 150 dpi for quick viewing. To put the figures with
-the data instead of in the repo, change `FIG_DIR` near the top of the R script.
+PNGs are written alongside at 150 dpi for quick viewing. To put them with the
+data instead, change `FIG_DIR` near the top of the R script.
+
+The one figure that is kept is the combined close-read panel from step 3, which
+goes straight into the manuscript folder:
+
+```
+figures/manuscript_december/extended_figures/closeread_combined_bAgePho2.svg
+```
 
 ### 3. The combined figure (conda env `snakemake`)
 
@@ -247,7 +258,7 @@ python read_support/plot_closeread_combined.py \
     --column bAgePho2_pri:IGH \
     --column bAgePho2_pri:IGL \
     --column bAgePho2_alt:IGL \
-    -o figures/read_support/closeread_combined_bAgePho2
+    -o figures/manuscript_december/extended_figures/closeread_combined_bAgePho2
 ```
 
 Writes `closeread_combined_bAgePho2.svg` and `.png`. Needs step 1 to have run
@@ -263,7 +274,7 @@ sets the letters, and an empty string drops them.
 Point `--bam` at that assembly's read-to-assembly BAM and give its
 Order/Species/Haplotype as they appear under `INPUT_DIR`. The haplotype needs
 `refined_ig_loci/summary.csv`, `{Contig}_{Locus}.tsv` and
-`{Contig}_{Locus}_strand.bed` already present — run
+`{Contig}_{Locus}_strand_demirrored.bed` already present — run
 `alignment/self_alignment_bed.py` first if the last two are missing.
 
 ## Result for bAgePho2

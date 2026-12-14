@@ -27,7 +27,8 @@
 #   - how closely the D-proximal V elements of different individuals resemble
 #     each other, against random cross-individual sets of the same size
 #
-# Sourced interactively in RStudio; figures land in figures/population_v_tree/.
+# Sourced interactively in RStudio. The one figure it keeps is the four-panel
+# composite, written straight into the December manuscript's extended figures.
 
 library(ape)
 library(ggtree)
@@ -85,9 +86,19 @@ TREE_DIR  <- DATASETS[[DATASET]]$dir
 LABEL     <- DATASETS[[DATASET]]$label
 SPECIES_T <- DATASETS[[DATASET]]$species
 
-FIG_DIR <- file.path(REPO_DIR, "figures", "population_v_tree")
+# The composite is the only figure this script still writes, and it is an
+# extended figure of the December manuscript, so it goes straight there instead
+# of into a staging folder that then has to be copied out of. The three side
+# figures this script used to emit -- the fan on its own, the D-proximal
+# sub-tree and the per-individual clustering bars -- were working figures, not
+# manuscript ones; they are archived in commented blocks below.
+FIG_DIR <- file.path(REPO_DIR, "figures", "manuscript_december", "extended_figures")
 dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
 SUF <- if (PHYLOGRAM) "_phylogram" else ""
+# Named for the dataset so that building another species cannot overwrite
+# Woodhouse's. Only Woodhouse's belongs in the manuscript folder, so delete any
+# other composite a run leaves there.
+OUT_STEM <- sprintf("within_species_v_genes_%s%s", DATASET, SUF)
 
 treefile <- file.path(TREE_DIR, paste0(LABEL, "_tree.treefile"))
 metafile <- file.path(TREE_DIR, paste0(LABEL, "_metadata.tsv"))
@@ -121,7 +132,16 @@ meta[, Individual := factor(Individual, levels = sort(unique(Individual)))]
 # RSS heptamer are the only ones that can actually recombine, and that split is
 # what the ring in A and the bars in C now show.
 CLS_LV <- c("productive (RSS)", "productive (no RSS)", "pseudogene")
-CLS_COL <- setNames(c("#111111", "#737373", "#D9D9D9"), CLS_LV)
+# A three-step ramp, not three qualitative colours, because the classes are
+# ordered: can recombine / cannot / not a gene. The top of the ramp is B's C
+# base (#172869) and the middle is that same colour at 45% alpha -- literally
+# the same ink, thinned -- rather than a lightened or greyed-out substitute, so
+# it cannot drift to a different hue. The pseudogenes leave the hue entirely
+# for a light grey. Alpha, not a pre-mixed tint, because the ring in A sits on
+# a pale grey background band while the bars in C sit on white, and thinned ink
+# lands correctly on both.
+CLS_COL <- setNames(c("#172869", adjustcolor("#172869", alpha.f = 0.45),
+                      "#D9D9D9"), CLS_LV)
 meta[, GeneClass := factor(fifelse(!Productive, CLS_LV[3],
                            fifelse(HasRSS,      CLS_LV[1], CLS_LV[2])), levels = CLS_LV)]
 
@@ -305,83 +325,100 @@ if (nrow(dp)) {
                       colour = "#c51b7d", offset = 0.032, pwidth = 0.015)
 }
 
-p_tree <- p +
-  ggtitle(sprintf("%s: IGH V genes of %d individuals",
-                  SPECIES_T, nlevels(meta$Individual)),
-          subtitle = sprintf(
-            paste("%d V genes | inner ring: productive with RSS (black), productive without (grey), pseudogene (pale)",
-                  "\nouter ring: sequence identical in another bird (red) | star: most D-proximal V gene"),
-            length(tr$tip.label))) +
-  theme(legend.position = "right",
-        legend.box = "vertical",
-        plot.title = element_text(face = "bold", size = 12),
-        plot.subtitle = element_text(size = 8, colour = "grey30"))
+# Panel A of the composite, which supplies its own title, legend and theme.
+p_tree <- p
 
-ggsave(file.path(FIG_DIR, sprintf("%s%s_tree.svg", LABEL, SUF)), p_tree,
-       width = 11, height = 9.5, device = svglite::svglite)
-ggsave(file.path(FIG_DIR, sprintf("%s%s_tree.png", LABEL, SUF)), p_tree,
-       width = 11, height = 9.5, dpi = 400)
+# ── archived: the fan as a figure of its own ──────────────────────────────────
+# A working figure rather than a manuscript one. The composite overrode every
+# line of the styling below -- title, subtitle, legend position -- and the
+# subtitle still described a colour scheme two revisions old. Uncomment to get
+# the standalone fan back; it needs a FIG_DIR that is not the manuscript folder.
+# p_tree_standalone <- p +
+#   ggtitle(sprintf("%s: IGH V genes of %d individuals",
+#                   SPECIES_T, nlevels(meta$Individual)),
+#           subtitle = sprintf(
+#             paste("%d V genes | inner ring: productive with RSS (black), productive without (grey), pseudogene (pale)",
+#                   "\nouter ring: sequence identical in another bird (red) | star: most D-proximal V gene"),
+#             length(tr$tip.label))) +
+#   theme(legend.position = "right",
+#         legend.box = "vertical",
+#         plot.title = element_text(face = "bold", size = 12),
+#         plot.subtitle = element_text(size = 8, colour = "grey30"))
+#
+# ggsave(file.path(FIG_DIR, sprintf("%s%s_tree.svg", LABEL, SUF)), p_tree_standalone,
+#        width = 11, height = 9.5, device = svglite::svglite)
+# ggsave(file.path(FIG_DIR, sprintf("%s%s_tree.png", LABEL, SUF)), p_tree_standalone,
+#        width = 11, height = 9.5, dpi = 400)
 
-# ── D-proximal sub-tree ───────────────────────────────────────────────────────
-# The reviewer's specific question -- is the functional V element next to the D
-# cluster conserved? -- is a nine-tip question, so it gets its own readable panel
-# cut from the same ML tree.
-
-if (nrow(dp) > 2) {
-  sub <- keep.tip(tr, dp$label)
-  sub <- ladderize(sub, right = FALSE)
-  subdf <- as.data.frame(meta[TipLabel %in% dp$label,
-    .(label = TipLabel, Individual,
-      tiplab = sprintf("%s  %s%s  (V-D gap %.1f kb)", Individual,
-                       ifelse(Productive, "functional", "pseudogene"),
-                       ifelse(HasRSS, ", RSS", ""), VDGapBp / 1000))])
-
-  p_dprox <- ggtree(sub, size = 0.5) %<+% subdf +
-    geom_tippoint(aes(colour = Individual), size = 3) +
-    geom_tiplab(aes(label = tiplab), size = 3, offset = 0.05) +
-    scale_colour_manual(values = cols, guide = "none") +
-    # the tip labels are long; widen the panel itself rather than relying on a
-    # right margin with clip = "off", which still cut them off
-    hexpand(0.95) +
-    ggtitle("The most D-proximal V gene of each individual",
-            subtitle = sprintf("pruned from the same tree | median pairwise identity %s",
-                               if (exists("pid")) sprintf("%.1f%%", 100 * (1 - median(pid))) else "n/a")) +
-    theme_tree2() +
-    theme(plot.margin = margin(6, 10, 6, 6),
-          plot.title = element_text(face = "bold", size = 11),
-          plot.subtitle = element_text(size = 8, colour = "grey30"))
-
-  ggsave(file.path(FIG_DIR, sprintf("%s%s_dproximal.svg", LABEL, SUF)), p_dprox,
-         width = 9, height = 4.5, device = svglite::svglite)
-  ggsave(file.path(FIG_DIR, sprintf("%s%s_dproximal.png", LABEL, SUF)), p_dprox,
-         width = 9, height = 4.5, dpi = 400)
-}
-
-# Companion panel: the same statistic per individual, so the figure legend can
-# say how strong the within-individual signal is without a reader squinting at
-# colours.
-p_nnbar <- ggplot(per_ind, aes(x = reorder(Individual, nn_same), y = nn_same,
-                               fill = Individual)) +
-  geom_col(width = 0.75) +
-  geom_hline(yintercept = mean(perm_nn), linetype = "dashed", colour = "grey30") +
-  annotate("text", x = 0.8, y = mean(perm_nn), vjust = -0.6, hjust = 0, size = 2.8,
-           colour = "grey30", label = "permutation null") +
-  scale_fill_manual(values = cols, guide = "none") +
-  coord_flip() +
-  labs(x = NULL, y = "Fraction of V genes whose nearest relative\nis from the same individual",
-       title = "Within-individual clustering",
-       subtitle = sprintf("observed %.3f vs null %.3f, p = %.4f",
-                          obs_nn, mean(perm_nn), p_nn)) +
-  theme_classic(base_size = 10) +
-  theme(plot.title = element_text(face = "bold", size = 11),
-        plot.subtitle = element_text(size = 8, colour = "grey30"))
-
-ggsave(file.path(FIG_DIR, sprintf("%s%s_nn_clustering.svg", LABEL, SUF)), p_nnbar,
-       width = 6, height = 4.2, device = svglite::svglite)
-ggsave(file.path(FIG_DIR, sprintf("%s%s_nn_clustering.png", LABEL, SUF)), p_nnbar,
-       width = 6, height = 4.2, dpi = 400)
-
-
+# ── archived: two side figures ────────────────────────────────────────────────
+# Both were working figures, not manuscript ones, and neither feeds the
+# composite: the D-proximal sub-tree answered the reviewer question that panel
+# B now answers, and the clustering bar chart showed per individual what the
+# statistics block already prints and writes to {label}_clustering_stats.txt.
+# Uncomment to get them back; they need a FIG_DIR that is not the manuscript
+# folder. Note that the sub-tree block binds `sub`, shadowing base::sub, which
+# is called further down -- harmless, because R looks past a non-function
+# binding when resolving a call, but worth knowing if it is revived.
+# # ── D-proximal sub-tree ───────────────────────────────────────────────────────
+# # The reviewer's specific question -- is the functional V element next to the D
+# # cluster conserved? -- is a nine-tip question, so it gets its own readable panel
+# # cut from the same ML tree.
+#
+# if (nrow(dp) > 2) {
+#   sub <- keep.tip(tr, dp$label)
+#   sub <- ladderize(sub, right = FALSE)
+#   subdf <- as.data.frame(meta[TipLabel %in% dp$label,
+#     .(label = TipLabel, Individual,
+#       tiplab = sprintf("%s  %s%s  (V-D gap %.1f kb)", Individual,
+#                        ifelse(Productive, "functional", "pseudogene"),
+#                        ifelse(HasRSS, ", RSS", ""), VDGapBp / 1000))])
+#
+#   p_dprox <- ggtree(sub, size = 0.5) %<+% subdf +
+#     geom_tippoint(aes(colour = Individual), size = 3) +
+#     geom_tiplab(aes(label = tiplab), size = 3, offset = 0.05) +
+#     scale_colour_manual(values = cols, guide = "none") +
+#     # the tip labels are long; widen the panel itself rather than relying on a
+#     # right margin with clip = "off", which still cut them off
+#     hexpand(0.95) +
+#     ggtitle("The most D-proximal V gene of each individual",
+#             subtitle = sprintf("pruned from the same tree | median pairwise identity %s",
+#                                if (exists("pid")) sprintf("%.1f%%", 100 * (1 - median(pid))) else "n/a")) +
+#     theme_tree2() +
+#     theme(plot.margin = margin(6, 10, 6, 6),
+#           plot.title = element_text(face = "bold", size = 11),
+#           plot.subtitle = element_text(size = 8, colour = "grey30"))
+#
+#   ggsave(file.path(FIG_DIR, sprintf("%s%s_dproximal.svg", LABEL, SUF)), p_dprox,
+#          width = 9, height = 4.5, device = svglite::svglite)
+#   ggsave(file.path(FIG_DIR, sprintf("%s%s_dproximal.png", LABEL, SUF)), p_dprox,
+#          width = 9, height = 4.5, dpi = 400)
+# }
+#
+# # Companion panel: the same statistic per individual, so the figure legend can
+# # say how strong the within-individual signal is without a reader squinting at
+# # colours.
+# p_nnbar <- ggplot(per_ind, aes(x = reorder(Individual, nn_same), y = nn_same,
+#                                fill = Individual)) +
+#   geom_col(width = 0.75) +
+#   geom_hline(yintercept = mean(perm_nn), linetype = "dashed", colour = "grey30") +
+#   annotate("text", x = 0.8, y = mean(perm_nn), vjust = -0.6, hjust = 0, size = 2.8,
+#            colour = "grey30", label = "permutation null") +
+#   scale_fill_manual(values = cols, guide = "none") +
+#   coord_flip() +
+#   labs(x = NULL, y = "Fraction of V genes whose nearest relative\nis from the same individual",
+#        title = "Within-individual clustering",
+#        subtitle = sprintf("observed %.3f vs null %.3f, p = %.4f",
+#                           obs_nn, mean(perm_nn), p_nn)) +
+#   theme_classic(base_size = 10) +
+#   theme(plot.title = element_text(face = "bold", size = 11),
+#         plot.subtitle = element_text(size = 8, colour = "grey30"))
+#
+# ggsave(file.path(FIG_DIR, sprintf("%s%s_nn_clustering.svg", LABEL, SUF)), p_nnbar,
+#        width = 6, height = 4.2, device = svglite::svglite)
+# ggsave(file.path(FIG_DIR, sprintf("%s%s_nn_clustering.png", LABEL, SUF)), p_nnbar,
+#        width = 6, height = 4.2, dpi = 400)
+#
+#
 
 # ── Composite multi-panel figure ──────────────────────────────────────────────
 # One figure carrying the whole reply to the reviewer:
@@ -403,7 +440,16 @@ if (COMPOSITE) {
 # Tips stay coloured by bird, but the 13-15 key legend was most of the panel's
 # white space and no reader matches a 1 pt dot to a sample number anyway. Only
 # the two rings keep a key, on one row directly under the tree.
+# The fan sits in a square panel whose only null height slot is BELOW it, so the
+# disc is already as high as the layout can put it and the white band over the
+# tree is the panel's own scale expansion -- at the default 5% per side it was
+# ~270 px top and bottom, a tenth of the figure's height spent on nothing. The
+# rings and the star annulus are inside the data range, so the expansion buys no
+# safety; cutting it to 1% raises the top of the tree and widens the disc by the
+# same ~500 px. Added after every geom_fruit layer so it is the scale that wins.
 pA <- p_tree +
+  scale_x_continuous(expand = expansion(mult = 0.01)) +
+  scale_y_continuous(expand = expansion(mult = 0.01)) +
   labs(title = NULL, subtitle = NULL) +
   guides(colour = "none") +
   theme(legend.position = "inside",
@@ -414,7 +460,10 @@ pA <- p_tree +
         legend.background = element_blank(),
         legend.margin = margin(0, 0, 0, 0),
         legend.box.margin = margin(0, 0, 0, 0),
-        legend.spacing.y = unit(0.5, "mm"),
+        # The two keys are different questions ("which kind of V gene" and
+        # "is this sequence in another bird"), so they need a visible gap
+        # between the rows, not the hairline that made them read as one block.
+        legend.spacing.y = unit(4, "mm"),
         legend.title = element_text(size = 12),
         legend.text  = element_text(size = 11),
         legend.key.size = unit(4.6, "mm"),
@@ -440,8 +489,24 @@ cmp_cons <- apply(cmp_m, 2, function(x) {
   xx <- x[x != "-"]
   if (!length(xx)) "-" else names(sort(table(xx), decreasing = TRUE))[1]
 })
+# Rows are ordered by identity to the consensus, most similar at the top, so
+# the panel answers "how many birds carry essentially the same gene" by eye:
+# the block of near-clean rows at the top is the count. (It used to be in the
+# order of the D-proximal gene tree, which buried that.) Identity is measured
+# over the columns a row actually covers, and ties go to the bird covering more
+# of the alignment, so a short row cannot float to the top on its gaps alone.
+cmp_idy <- apply(cmp_m, 1, function(x) {
+  ok <- x != "-"
+  if (!any(ok)) 0 else mean(x[ok] == cmp_cons[ok])
+})
+cmp_cov <- rowSums(cmp_m != "-")
+cmp_ord <- cmp_ord[order(-cmp_idy, -cmp_cov)]
+cmp_m   <- cmp_m[cmp_ord, , drop = FALSE]
+
 cmp_nvar <- sum(apply(cmp_m, 2, function(x) length(unique(x)) > 1))
 cmp_ind  <- as.character(meta$Individual[match(cmp_ord, meta$TipLabel)])
+cat(sprintf("[B] %d birds, %d alignment columns, %d variable (for the caption)\n",
+            length(cmp_ord), ncol(cmp_m), cmp_nvar))
 
 dfB <- data.table(
   bird = factor(rep(cmp_ind, times = ncol(cmp_m)), levels = rev(cmp_ind)),
@@ -452,8 +517,16 @@ dfB[, state := fifelse(base == "-", "gap",
                fifelse(base == cons, "same as consensus", base))]
 dfB[!state %in% c("same as consensus", "gap", "A", "C", "G", "T"), state := "other"]
 
-base_cols <- c("same as consensus" = "grey88", gap = "white", other = "grey50",
-               A = "#2E7D32", C = "#1565C0", G = "#E8A33D", T = "#C62828")
+# The consensus background is the panel's floor, not a category: it goes light
+# enough that a single-pixel base call on top of it is the only thing with any
+# weight. The bases are LaCroixColoR's Pamplemousse -- A the beige, C the dark
+# blue, G the light blue, T the red:
+#   lacroix_palette("Pamplemousse", type = "discrete")
+#   #EA7580 #F6A1A5 #F8CD9C #1BB6AF #088BBE #172869
+# Hardcoded rather than taken from the package, which is a GitHub-only
+# dependency this script does not otherwise need.
+base_cols <- c("same as consensus" = "#EDEDED", gap = "white", other = "grey60",
+               A = "#F8CD9C", C = "#172869", G = "#088BBE", T = "#EA7580")
 
 pB <- ggplot(dfB, aes(col, bird, fill = state)) +
   geom_tile() +
@@ -461,25 +534,22 @@ pB <- ggplot(dfB, aes(col, bird, fill = state)) +
   # rather than a gap between tiles: several birds are all gap (white) at one end
   # of the alignment, and a gap-separated row would simply vanish there.
   geom_hline(yintercept = seq_len(length(cmp_ord) - 1) + 0.5,
-             colour = "grey55", linewidth = 0.25) +
+             colour = "grey60", linewidth = 0.25) +
   scale_fill_manual(values = base_cols, name = NULL,
                     breaks = c("same as consensus", "A", "C", "G", "T"),
                     guide = guide_legend(nrow = 1)) +
   scale_x_continuous(expand = c(0, 0)) +
-  labs(x = sprintf("alignment position (%d columns, %d variable)",
-                   ncol(cmp_m), cmp_nvar), y = NULL,
-       title = sprintf("B  %s: the D/J-proximal V gene, aligned across birds", SPECIES_T),
-       subtitle = sprintf("one per bird, %d of %d%s\nmedian pairwise identity %.1f%%",
-                          length(cmp_ord), nlevels(meta$Individual),
-                          if (length(cmp_ord) < nlevels(meta$Individual))
-                            " (the rest have D on a sister contig)" else "",
-                          100 * (1 - median(pid)))) +
+  # No position axis. The column index is an artefact of the alignment, not a
+  # coordinate in any gene, so there is nothing a reader can do with it; the
+  # column and variable-site counts go in the caption instead and are printed
+  # below.
+  labs(x = NULL, y = NULL,
+       title = sprintf("B  %s: the D/J-proximal V gene, aligned across birds", SPECIES_T)) +
   theme_minimal(base_size = 12) +
   theme(panel.grid = element_blank(),
-        axis.title.x = element_text(size = 12),
-        axis.title.y = element_blank(),
-        axis.text.y = element_blank(),
-        axis.text.x = element_text(size = 11),
+        axis.title = element_blank(),
+        axis.text = element_blank(),
+        axis.ticks = element_blank(),
         legend.position = "bottom", legend.key.size = unit(4.6, "mm"),
         legend.text = element_text(size = 11),
         legend.spacing.x = unit(2, "mm"),
@@ -503,23 +573,22 @@ pE <- ggplot(cntl, aes(n, bird, fill = GeneClass)) +
   geom_col(width = 0.7) +
   geom_text(data = cnt, aes(x = total, y = bird, label = sprintf("%.0f kb", span_kb)),
             hjust = -0.12, size = 3.4, colour = "grey30", inherit.aes = FALSE) +
-  scale_fill_manual(values = CLS_COL, name = NULL,
-                    guide = guide_legend(nrow = 1)) +
+  # No key here: these are the same three classes as panel A's inner ring, in
+  # the same colours, and A's key is the one both panels use.
+  scale_fill_manual(values = CLS_COL, guide = "none") +
   scale_x_continuous(expand = expansion(mult = c(0, 0.22))) +
   labs(x = "V genes", y = "individuals",
-       title = sprintf("C  %s: repertoire size and locus span", SPECIES_T),
-       subtitle = "label = span from first to last V gene") +
-  theme_minimal(base_size = 12) +
-  theme(panel.grid.major.y = element_blank(), panel.grid.minor = element_blank(),
-        axis.title.x = element_text(size = 12),
+       title = sprintf("C  %s: repertoire size and locus span", SPECIES_T)) +
+  # Classic: axis lines, no grid. The kb label already sits at the end of each
+  # bar, so a vertical rule behind the bars bought nothing but ink.
+  theme_classic(base_size = 12) +
+  theme(axis.title.x = element_text(size = 12),
         axis.title.y = element_text(size = 12, angle = 90, margin = margin(r = 1)),
         axis.text.y = element_blank(),
         axis.ticks.y = element_blank(),
-        legend.position = "bottom", legend.key.size = unit(4.6, "mm"),
-        legend.text = element_text(size = 11),
+        legend.position = "none",
         plot.title.position = "plot",
-        plot.title = element_text(face = "bold", size = 13),
-        plot.subtitle = element_text(size = 10, colour = "grey30"))
+        plot.title = element_text(face = "bold", size = 13))
 
 # ---- D: the same measures across the other scrub-jays ----
 # Everything here comes from the metadata TSVs, so a species only needs
@@ -550,8 +619,12 @@ if (length(cmp_pop) > 1) {
   setorder(cmp_stats, shared)
   sp_lv  <- cmp_stats$Species
   # One hue, ordered: cmp_stats is sorted on `shared`, so the ramp runs light to
-  # dark with the amount of sharing and the panel reads as a gradient.
-  sp_col <- setNames(c("#9ECAE1", "#4292C6", "#08519C")[seq_along(sp_lv)], sp_lv)
+  # dark with the amount of sharing and the panel reads as a gradient. Built
+  # around #1BB6AF, the one Pamplemousse colour panel B does not use, so the
+  # whole figure stays on two deliberate palettes. Teal is roughly opposite the
+  # purple of the gene classes on the wheel, which is what keeps D from reading
+  # as another panel about the species in A-C.
+  sp_col <- setNames(c("#A9E2DE", "#1BB6AF", "#11605C")[seq_along(sp_lv)], sp_lv)
 
   # D: the headline numbers side by side.
   mt <- melt(cmp_stats, id.vars = c("Species", "birds", "elements"),
@@ -561,7 +634,14 @@ if (length(cmp_pop) > 1) {
       labels = c("V genes identical in another bird (%)",
                  "most widely shared sequence (% of birds)",
                  "distinct sequences (% of genes)"))]
-  mt[, Short := factor(sub(" scrub-jay$", "", Species), levels = rev(sub(" scrub-jay$", "", sp_lv)))]
+  # The sample sizes used to be a subtitle line that had to be read left to
+  # right and matched back to a bar. They belong to the row, so they go under
+  # the species name in the axis label.
+  sp_lab <- setNames(sprintf("%s\n%d birds, %d genes",
+                             sub(" scrub-jay$", "", cmp_stats$Species),
+                             cmp_stats$birds, cmp_stats$elements),
+                     cmp_stats$Species)
+  mt[, Short := factor(sp_lab[as.character(Species)], levels = rev(sp_lab))]
   mt[, Species := factor(Species, levels = rev(sp_lv))]
   mt[, lab := sprintf("%.0f%%", value)]
 
@@ -572,28 +652,36 @@ if (length(cmp_pop) > 1) {
     scale_x_continuous(expand = expansion(mult = c(0, 0.22))) +
     facet_wrap(~ metric, scales = "free_x", ncol = 3) +
     labs(x = NULL, y = NULL,
-         title = "D  The same three measures in all three scrub-jays",
-         subtitle = sprintf("%s",
-           paste(sprintf("%s n=%d birds, %d V genes",
-                         cmp_stats$Species, cmp_stats$birds, cmp_stats$elements),
-                 collapse = "  |  "))) +
-    theme_minimal(base_size = 12) +
-    theme(panel.grid.major.y = element_blank(), panel.grid.minor = element_blank(),
-          axis.text.y = element_text(size = 12),
+         title = "D  Comparison between scrub-jays") +
+    # Classic, as in C. strip.background is blanked because theme_classic boxes
+    # the facet strips, which is much heavier than the plain bold labels here.
+    theme_classic(base_size = 12) +
+    theme(axis.text.y = element_text(size = 12, lineheight = 1.05, hjust = 0),
           axis.text.x = element_text(size = 10),
           strip.text = element_text(size = 12, face = "bold"),
+          strip.background = element_blank(),
           panel.spacing.x = unit(6, "mm"),
           plot.title.position = "plot",
-        plot.title = element_text(face = "bold", size = 13),
-          plot.subtitle = element_text(size = 10, colour = "grey30"))
+          plot.title = element_text(face = "bold", size = 13))
 }
 
-pA_t <- pA + labs(title = sprintf("A  %s: pooled V gene tree of all individuals", SPECIES_T),
-                  subtitle = sprintf("%d V genes | tip colour = bird | inner ring: V gene class, outer ring: shared sequence\nnearest relative from the same bird %.3f vs null %.3f, p = %.2f",
-                                     length(tr$tip.label), obs_nn, mean(perm_nn), p_nn)) +
+# No subtitle on any panel of the composite: what the rings mean is in the key
+# under the tree, and the numbers that used to sit here -- the gene count, the
+# nearest-relative statistic and its null, the median pairwise identity in B,
+# what the kb labels in C are -- belong in the figure caption, where they can be
+# read as sentences. They are all printed to the console and written to
+# {label}_clustering_stats.txt. Dropping the two-line subtitle is also what
+# lets the disc start higher and fill the panel: it is height-limited, so those
+# two lines came straight off the diameter.
+# The negative bottom margin is the rest of the lift. The fan's panel carries
+# ~67 pt of its own padding above the disc and nothing is drawn in it, while the
+# title sits in a gtable row of its own above that. Pulling the row up by 30 pt
+# puts the title into the top of that padding -- still ~35 pt clear of the outer
+# ring -- and brings the whole disc up with it.
+pA_t <- pA + labs(title = sprintf("A  %s: pooled V gene tree of all individuals", SPECIES_T)) +
   theme(plot.title.position = "plot",
-        plot.title = element_text(face = "bold", size = 13),
-        plot.subtitle = element_text(size = 10, colour = "grey30"))
+        plot.title = element_text(face = "bold", size = 13,
+                                  margin = margin(t = 0, b = -30)))
 
 # A = tree, B = alignment, C = counts, D = cross-species measures. A-C are this
 # species; D sets it against the others. No overall title -- it goes in the
@@ -624,16 +712,16 @@ build_composite <- function() {
   gA$widths[8] <- gA$widths[6] + unit(37, "pt")  # trims the last ~75 px of right bias
   top <- wrap_plots(wrap_elements(full = gA), right, widths = c(4.6, 4))
   # With only one population built there is nothing to compare against.
-  if (!exists("pMet")) top else wrap_plots(top, pMet, ncol = 1, heights = c(4.7, 1.05))
+  if (!exists("pMet")) top else wrap_plots(top, pMet, ncol = 1, heights = c(4.7, 1.18))
 }
 
-svglite::svglite(file.path(FIG_DIR, sprintf("%s%s_composite.svg", LABEL, SUF)),
+svglite::svglite(file.path(FIG_DIR, paste0(OUT_STEM, ".svg")),
                  width = 18, height = 13)
 grid::grid.draw(build_composite()); invisible(dev.off())
 
-ragg::agg_png(file.path(FIG_DIR, sprintf("%s%s_composite.png", LABEL, SUF)),
+ragg::agg_png(file.path(FIG_DIR, paste0(OUT_STEM, ".png")),
               width = 18, height = 13, units = "in", res = 300, background = "white")
 grid::grid.draw(build_composite()); invisible(dev.off())
 }
 
-cat("figures written to", FIG_DIR, "\n")
+cat("figure written:", file.path(FIG_DIR, paste0(OUT_STEM, ".{svg,png}")), "\n")

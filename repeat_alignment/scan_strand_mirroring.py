@@ -57,8 +57,12 @@ COLUMNS in the per-contig output:
 
 --write-genes writes the de-mirrored calls back out with gene_list.csv's own
 columns, so mindir_tree.R can be pointed at it (set GENE_LIST_FILE) and the
-figure remade. Undecided positions keep every call, flagged in `StrandSource`,
-so nothing is silently dropped.
+figure remade. --undecided says what happens to the positions no motif could
+decide: 'drop' (the default, one row per decided gene), 'one' (keep them too,
+still one row per position) or 'all' (every call they had, flagged in
+`StrandSource`, for auditing). The policy can differ per locus --
+`--undecided drop,IGL=one` -- because IGH's undecided positions are mirroring
+wreckage while IGL's are mostly genes the IGHV motif panel cannot score.
 
 Per-contig numbers are descriptive. Do not read a clade signal off them without
 the phylogenetic correction the manuscript uses elsewhere.
@@ -162,7 +166,7 @@ def scan_contig(sub, merge_overlap, pool):
     return row, pos, df
 
 
-def scan_source(args_tuple, merge_overlap, want_genes, keep_undecided):
+def scan_source(args_tuple, merge_overlap, want_genes, undecided):
     """Every contig x locus of one haplotype."""
     source, sub = args_tuple
     order, species, haplotype = source.split('/')
@@ -183,12 +187,57 @@ def scan_source(args_tuple, merge_overlap, want_genes, keep_undecided):
                    haplotype=haplotype, contig=contig, locus=locus, error=None)
         rows.append(row)
         if want_genes:
-            genes.append(demirror(df, pos, keep_undecided))
+            genes.append(demirror(df, pos, undecided_for(locus, undecided)))
     return rows, (pd.concat(genes, ignore_index=True) if genes else None)
 
 
-def choose_calls(df, pos, keep_undecided=False):
+UNDECIDED_MODES = ('drop', 'one', 'all')
+
+
+def parse_undecided(spec):
+    """Parse --undecided into (default mode, {locus: mode}).
+
+    The policy is per locus because the two loci are not the same problem. IGH
+    is 62.7% mirrored, and its undecided positions are mostly the wreckage of
+    that -- lone calls whose partner went uncalled -- so dropping them is right.
+    IGL is 1.8% mirrored, and its ~4,000 undecided positions are overwhelmingly
+    single calls that simply did not score against an IGHV framework panel.
+    Dropping those would cut a quarter of IGL for a reason unrelated to
+    mirroring.
+
+      'drop'          every locus drops undecided positions (the default)
+      'one'           every locus keeps them, one call per position
+      'drop,IGL=one'  IGL keeps them, everything else drops them
+    """
+    default, per_locus = 'drop', {}
+    for part in str(spec).split(','):
+        part = part.strip()
+        if not part:
+            continue
+        locus, _, mode = part.rpartition('=')
+        mode = mode.strip().lower()
+        if mode not in UNDECIDED_MODES:
+            raise argparse.ArgumentTypeError(
+                f"--undecided: {mode!r} is not one of {'/'.join(UNDECIDED_MODES)}")
+        if locus:
+            per_locus[locus.strip()] = mode
+        else:
+            default = mode
+    return default, per_locus
+
+
+def undecided_for(locus, undecided):
+    """The mode for one locus, from parse_undecided()'s pair."""
+    default, per_locus = undecided
+    return per_locus.get(locus, default)
+
+
+def choose_calls(df, pos, undecided='drop'):
     """Which calls of each position survive, as row numbers into `df`.
+
+    `undecided` says what to do with a position whose strand could not be
+    decided: 'drop' leaves it out, 'one' keeps a single call for it, 'all'
+    keeps every call it had. See parse_undecided().
 
     Returns (row numbers in order, {row: strand_source}, {row: corrected
     strand}). Split out of `demirror()` so that anything else wanting to label
@@ -209,23 +258,29 @@ def choose_calls(df, pos, keep_undecided=False):
             ids = chosen[:1] or ids[:1]
             if p.strand_source == 'flipped':
                 flipped_to[by_id[ids[0]]] = p.strand_locus
-        elif not keep_undecided:
+        elif undecided == 'drop':
             continue        # not a gene: leave it out of the MinDir input
+        elif undecided == 'one':
+            # Still one row per position, so a mirrored pair that nothing could
+            # decide collapses like any other -- the strand stays as called.
+            ids = ids[:1]
         for g in ids:
             keep_idx.append(by_id[g])
             source_of[by_id[g]] = p.strand_source
     return sorted(set(keep_idx)), source_of, flipped_to
 
 
-def demirror(df, pos, keep_undecided=False):
+def demirror(df, pos, undecided='drop'):
     """The surviving call of each position, in gene_list.csv's own columns.
 
-    By default only positions that are a gene with a known strand are written,
-    one row each, so the file can go straight into the MinDir figure. With
-    `keep_undecided` the rest come too, every call they had, tagged in
-    `StrandSource` -- useful for auditing, wrong for counting.
+    By default ('drop') only positions that are a gene with a known strand are
+    written, one row each, so the file can go straight into the MinDir figure.
+    'all' adds the undecided positions with every call they had, tagged in
+    `StrandSource` -- useful for auditing, wrong for counting. 'one' adds them
+    with a single call each, which is what a count wants when the undecided
+    positions are real genes the motif panel could not score.
     """
-    idx, source_of, flipped_to = choose_calls(df, pos, keep_undecided)
+    idx, source_of, flipped_to = choose_calls(df, pos, undecided)
     out = df.iloc[idx].copy()
     out['StrandSource'] = [source_of[i] for i in idx]
     if flipped_to:
@@ -420,7 +475,7 @@ def clean_one(job):
     trailing `StrandSource` saying how each gene's strand was decided. The
     original file is never touched.
     """
-    path, locus, merge_overlap, keep_undecided, dry = job
+    path, locus, merge_overlap, undecided, dry = job
     out_path = path.replace(f'_{locus}_clean.txt', f'_{locus}_demirrored.txt')
     rec = dict(path=path, out=out_path, ok=False, error=None)
     try:
@@ -453,7 +508,7 @@ def clean_one(job):
         n_pos += len(pos)
         n_dec += int(pos['strand_source'].isin(
             ['homology', 'flipped', 'motif', 'called']).sum())
-        parts.append(demirror(d, pos, keep_undecided))
+        parts.append(demirror(d, pos, undecided))
 
     out = pd.concat(parts, ignore_index=True).sort_values(['Contig', 'Pos'])
     rec.update(ok=True, n_calls=len(v), n_positions=n_pos, n_genes=n_dec,
@@ -471,8 +526,9 @@ def write_clean_files(args):
     print(f"{len(paths)} haplotypes have combined_genes_{args.locus}_clean.txt")
     if not paths:
         return
-    jobs = [(p, args.locus, args.merge_overlap, args.keep_undecided,
-             args.dry_run) for p in paths]
+    jobs = [(p, args.locus, args.merge_overlap,
+             undecided_for(args.locus, args.undecided), args.dry_run)
+            for p in paths]
     with mp.Pool(args.cores) as pool:
         recs = pool.map(clean_one, jobs)
 
@@ -521,9 +577,15 @@ def main():
     p.add_argument('--write-genes', action='store_true',
                    help='also write the de-mirrored gene table, with '
                         "gene_list.csv's columns, for remaking the MinDir figure")
+    p.add_argument('--undecided', default=('drop', {}), type=parse_undecided,
+                   metavar='SPEC',
+                   help="with --write-genes, what to do with positions whose "
+                        "strand could not be decided: 'drop' (default), 'one' "
+                        "(keep, one call each) or 'all' (keep every call). "
+                        "Per-locus overrides are comma-separated, e.g. "
+                        "'drop,IGL=one'")
     p.add_argument('--keep-undecided', action='store_true',
-                   help='with --write-genes, also write the positions that are '
-                        'not countable, tagged in StrandSource')
+                   help='deprecated alias for --undecided all')
     p.add_argument('-o', '--out', default=None,
                    help='per-contig TSV; default '
                         'INPUT_DIR/strand_mirroring_{locus}.tsv')
@@ -551,6 +613,10 @@ def main():
                    help='with --clean-files, report without writing anything')
     p.add_argument('-c', '--cores', type=int, default=8)
     args = p.parse_args()
+    if args.keep_undecided:
+        if args.undecided != ('drop', {}):
+            p.error('--keep-undecided and --undecided set the same thing')
+        args.undecided = ('all', {})
 
     if args.clean_files:
         return write_clean_files(args)
@@ -580,7 +646,7 @@ def main():
     groups = list(gene.groupby('Source', sort=True))
     fn = partial(scan_source, merge_overlap=args.merge_overlap,
                  want_genes=args.write_genes,
-                 keep_undecided=args.keep_undecided)
+                 undecided=args.undecided)
     with mp.Pool(args.cores) as pool:
         results = pool.map(fn, groups)
 

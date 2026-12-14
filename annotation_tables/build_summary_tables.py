@@ -16,21 +16,71 @@ recomputing fractions from the summed numerator/denominator (never averaging
 fractions directly).
 
 Usage:
-    python build_summary_tables.py [INPUT_DIR]
+    python build_summary_tables.py [INPUT_DIR] [--genes GENE_LIST]
+
+--genes points the V gene columns at a de-mirrored gene list from
+repeat_alignment/scan_strand_mirroring.py instead of the raw gene_list.csv.
+The raw list carries nearly every IGH V gene twice, once per strand, so NumV
+and v_gene_table.csv double-count IGH without it. See
+docs/demirrored_reproduction.md.
 
 Writes, each as an "all haplotypes" version and a "_published" version that
 drops the unpublished Darwin's finches (EXCLUDE_FROM_PUBLISHED, above):
     {INPUT_DIR}/summary_tables/main_table[_published].csv        -- one row per haplotype x locus
     {INPUT_DIR}/summary_tables/species_summary[_published].csv  -- one row per species (mean/range over haplotypes)
+    {INPUT_DIR}/summary_tables/source_summary[_published].csv   -- one row per assembly project
     {INPUT_DIR}/summary_tables/v_gene_table[_published].csv     -- one row per called V gene
     {INPUT_DIR}/summary_tables/d_gene_table[_published].csv     -- one row per called D gene (IGH only)
     {INPUT_DIR}/summary_tables/README.md                        -- column documentation
 """
-import csv, json, os, sys
+import argparse, csv, json, os, re, sys
 from collections import defaultdict
 
-INPUT_DIR = sys.argv[1] if len(sys.argv) > 1 else "/local/storage/kav67/clean_birds"
+_ap = argparse.ArgumentParser(
+    description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+_ap.add_argument("input_dir", nargs="?",
+                 default="/local/storage/kav67/clean_birds",
+                 help="root of the per-haplotype tree (INPUT_DIR)")
+_ap.add_argument("--genes", nargs="+", default=None, metavar="GENE_LIST",
+                 help="de-mirrored V gene table(s) to use instead of "
+                      "INPUT_DIR/gene_list.csv. Several are read in order of "
+                      "precedence: the first one holding a given "
+                      "haplotype x locus supplies it, later ones only fill "
+                      "what the earlier ones do not have (see module "
+                      "docstring)")
+_ap.add_argument("--species-set", default=None, metavar="TSV",
+                 help="species_annotation_summary.tsv: the project's own "
+                      "species list and Group assignment, used for "
+                      "source_summary.csv. Default "
+                      "INPUT_DIR/species_annotation_summary.tsv")
+_ap.add_argument("--all-species", action="store_true",
+                 help="build on every species in summary_features.csv instead "
+                      "of the dataset defined by --species-set plus the "
+                      "de-mirrored analysis filters (see dataset_species())")
+_ap.add_argument("--vgp-table", default=None, metavar="TSV",
+                 help="de-mirrored VGP table; its species are those passing "
+                      "the NumV > 2 cut. Default "
+                      "INPUT_DIR/IGH_VGP_table_v2_demirrored.tsv")
+_ap.add_argument("--tree", default=None, metavar="NWK",
+                 help="species tree; default "
+                      "INPUT_DIR/vgp_birds_v2_demirrored.nwk")
+_ap.add_argument("--genes-raw", nargs="+", default=None, metavar="GENE_LIST",
+                 help="the un-de-mirrored list(s) --genes was built from, used "
+                      "only to tell 'no gene data here' (blank) apart from "
+                      "'nothing survived de-mirroring' (0). Defaults to "
+                      "--genes, i.e. to not drawing that distinction")
+_args = _ap.parse_args()
+
+INPUT_DIR = _args.input_dir
 OUT_DIR = os.path.join(INPUT_DIR, "summary_tables")
+GENE_LISTS = _args.genes or [os.path.join(INPUT_DIR, "gene_list.csv")]
+GENE_LISTS_RAW = _args.genes_raw or GENE_LISTS
+ALL_SPECIES = _args.all_species
+SPECIES_SET = _args.species_set or os.path.join(
+    INPUT_DIR, "species_annotation_summary.tsv")
+VGP_TABLE = _args.vgp_table or os.path.join(
+    INPUT_DIR, "IGH_VGP_table_v2_demirrored.tsv")
+TREE_FILE = _args.tree or os.path.join(INPUT_DIR, "vgp_birds_v2_demirrored.nwk")
 INV_MINLEN = "250"  # the only threshold summarize_inversions.py emits; matches D_inversions.tsv default
 
 # Sources excluded from the *_published.csv variants. Only Darwin's finches so
@@ -128,6 +178,34 @@ def load_sources():
     return src
 
 
+def load_ig_rows(paths):
+    """(key, row) for every IGH/IGL V row, plus whether StrandSource is there.
+
+    `paths` is in order of precedence: the first list holding a given
+    Order/Species/Haplotype x Locus supplies all of that combination's rows,
+    and a later list is consulted only for combinations no earlier one has.
+    That is how a haplotype missing from the manuscript gene list still reaches
+    the tables instead of silently going blank -- without letting a fallback
+    list overwrite anything the manuscript list does cover.
+    """
+    by_key = {}
+    has_src = False
+    for rank, src in enumerate(paths):
+        with open(src) as f:
+            reader = csv.DictReader(f)
+            has_src = has_src or "StrandSource" in (reader.fieldnames or [])
+            for row in reader:
+                if row["Locus"] not in ("IGH", "IGL"):
+                    continue
+                parts = row["Source"].split("/")
+                key = (parts[0], parts[1], "/".join(parts[2:]), row["Locus"])
+                slot = by_key.setdefault(key, (rank, []))
+                if slot[0] == rank:
+                    slot[1].append(row)
+    rows = [(key, row) for key, (_, rs) in by_key.items() for row in rs]
+    return rows, has_src
+
+
 def load_gene_counts():
     """(Order/Species/Haplotype, Locus) -> gene-level counts, from gene_list.csv.
 
@@ -136,24 +214,25 @@ def load_gene_counts():
     filtering status. The caller needs both to tell "we have gene data and the
     filtered count is zero" apart from "we have no gene data at all" -- those
     deserve 0 and blank respectively, and conflating them is what made NumV
-    disagree with v_gene_table."""
+    disagree with v_gene_table.
+
+    With de-mirrored GENE_LISTS, `seen` has to come from GENE_LISTS_RAW, the
+    lists they were built from. A haplotype whose every V position was left
+    undecided keeps no row in the de-mirrored file, so taking `seen` from that
+    file alone would call it "no gene data" when the truth is "genes were
+    called and none survived de-mirroring" -- 0, not blank."""
+    seen = {key for key, _ in load_ig_rows(GENE_LISTS_RAW)[0]}
+
     counts = defaultdict(lambda: {"NumV": 0, "NumV_productive": 0, "NumV_with_RSS": 0})
-    seen = set()
-    with open(path("gene_list.csv")) as f:
-        for row in csv.DictReader(f):
-            if row["Locus"] not in ("IGH", "IGL"):
-                continue
-            parts = row["Source"].split("/")
-            key = (parts[0], parts[1], "/".join(parts[2:]), row["Locus"])
-            seen.add(key)
-            if row["Passes Filtering"] != "True":
-                continue
-            c = counts[key]
-            c["NumV"] += 1
-            if row["Productive"] == "True":
-                c["NumV_productive"] += 1
-            if row["Heptamer"].strip() or row["Nonamer"].strip():
-                c["NumV_with_RSS"] += 1
+    for key, row in load_ig_rows(GENE_LISTS)[0]:
+        if row["Passes Filtering"] != "True":
+            continue
+        c = counts[key]
+        c["NumV"] += 1
+        if row["Productive"] == "True":
+            c["NumV_productive"] += 1
+        if row["Heptamer"].strip() or row["Nonamer"].strip():
+            c["NumV_with_RSS"] += 1
     return counts, seen
 
 
@@ -237,24 +316,127 @@ def build_v_gene_table(sources, latin, indexed):
     there is leftover annotation from a shared upstream pipeline."""
     rows = []
     skipped = 0
-    with open(path("gene_list.csv")) as f:
-        for row in csv.DictReader(f):
-            if row["Locus"] not in ("IGH", "IGL"):
-                continue
-            parts = row["Source"].split("/")
-            if (parts[0], parts[1], "/".join(parts[2:])) not in indexed:
-                skipped += 1
-                continue
-            rows.append({
-                **_hap_context(row["Source"], sources, latin),
-                "Locus": row["Locus"], "Contig": row["Contig"], "Pos": row["Pos"],
-                "Strand": row["Strand"], "Productive": row["Productive"],
-                "PassesFiltering": row["Passes Filtering"], "Heptamer": row["Heptamer"],
-                "Nonamer": row["Nonamer"], "RSS_DownstreamBp": row["Number of bp Downstream (RSS)"],
-                "Sequence": row["Sequence"],
-            })
+    # A de-mirrored list carries StrandSource, saying how each gene's strand
+    # was decided; the raw gene_list.csv has no such column.
+    gene_rows, has_src = load_ig_rows(GENE_LISTS)
+    for key, row in gene_rows:
+        if key[:3] not in indexed:
+            skipped += 1
+            continue
+        out = {
+            **_hap_context(row["Source"], sources, latin),
+            "Locus": row["Locus"], "Contig": row["Contig"], "Pos": row["Pos"],
+            "Strand": row["Strand"], "Productive": row["Productive"],
+            "PassesFiltering": row["Passes Filtering"], "Heptamer": row["Heptamer"],
+            "Nonamer": row["Nonamer"], "RSS_DownstreamBp": row["Number of bp Downstream (RSS)"],
+            "Sequence": row["Sequence"],
+        }
+        if has_src:
+            out["StrandSource"] = row.get("StrandSource", "")
+        rows.append(out)
     print(f"v_gene_table: skipped {skipped} genes on haplotypes not in summary_features.csv")
-    write_table(rows, V_GENE_COLS, "v_gene_table")
+    write_table(rows, V_GENE_COLS + (["StrandSource"] if has_src else []),
+                "v_gene_table")
+
+
+SOURCE_SUMMARY_COLS = ["Group", "UsedInTreeAnalyses", "NumTaxa", "NumHaplotypes",
+                       "IGH_OnChromosome", "IGH_PctOnChromosome",
+                       "IGL_OnChromosome", "IGL_PctOnChromosome"]
+
+NOT_PLACED = {"", "N/A", "NA", "n/a", "na", "-"}
+
+
+def norm_latin(name):
+    return re.sub(r"[ _]+", "_", (name or "").strip()).lower()
+
+
+def newick_tips(path):
+    """Tip labels of a newick tree. A tip label follows '(' or ',';
+    an internal label would follow ')', so this does not pick those up."""
+    text = re.sub(r"\[[^\]]*\]", "", open(path).read())
+    return {m.group(1).strip().strip("'\"")
+            for m in re.finditer(r"[(,]\s*([^(),:;]+)", text)
+            if m.group(1).strip()}
+
+
+def analysis_species():
+    """(species in the de-mirrored VGP table, species also on the tree).
+
+    These are the two filters every cross-species figure applies on top of the
+    annotation set: NumV > 2 after de-mirroring, which is what the de-mirrored
+    VGP table encodes, and then being a tip of the tree. Both are returned as
+    normalised LatinNames; a missing file gives an empty set and the matching
+    column is left blank rather than guessed at.
+    """
+    vgp, tips = set(), set()
+    if os.path.exists(VGP_TABLE):
+        with open(VGP_TABLE) as f:
+            vgp = {norm_latin(r["LatinName"])
+                   for r in csv.DictReader(f, delimiter="\t")}
+    if os.path.exists(TREE_FILE):
+        tips = {norm_latin(t) for t in newick_tips(TREE_FILE)}
+    return vgp, tips
+
+
+def build_source_summary(dataset):
+    """One row per assembly project, from species_annotation_summary.tsv.
+
+    That file, not haplotype_sources.csv, is the project's own definition of
+    the species set and of which project each belongs to: `Group` is VGP (which
+    here takes in DToL and the other single-reference consortia), CCGP, or one
+    of the two pangenome projects. Deriving a grouping from the NCBI BioProject
+    lineage instead would invent a second, disagreeing answer.
+
+    It carries one representative haplotype per locus per row, and that
+    haplotype's chromosome, so the chromosome-placement rate comes from the
+    same file rather than from a join that could drift.
+    """
+    rows_in = list(csv.DictReader(open(SPECIES_SET), delimiter="\t"))
+    if dataset is not None:
+        # The same filter every other table gets, so the counts here describe
+        # the dataset the tables are actually built on and not a wider one.
+        hap_to_dir = {}
+        with open(path("summary_features.csv")) as f:
+            for row in csv.DictReader(f):
+                hap_to_dir[row["Haplotype"]] = (row["Order"], row["Species"])
+        rows_in = [r for r in rows_in
+                   if any(hap_to_dir.get(r[f"{L}_Haplotype"].strip()) in dataset
+                          for L in ("IGH", "IGL"))]
+    groups = defaultdict(list)
+    for r in rows_in:
+        groups[r["Group"]].append(r)
+
+    def placed(r, locus):
+        return r.get(f"{locus}_Chromosome", "").strip() not in NOT_PLACED
+
+    rows = []
+    for group, rs in sorted(groups.items(), key=lambda kv: -len(kv[1])):
+        names = {norm_latin(r["LatinName"]) for r in rs}
+        # Tree-based analyses are VGP only, by decision: the pangenome projects
+        # are many haplotypes of few species and would weight the tree, and the
+        # CCGP taxa that are on the tree are the two that also have a VGP
+        # assembly, so they are already counted under VGP.
+        row = {"Group": group,
+               "UsedInTreeAnalyses": "yes" if group == "VGP" else "no",
+               "NumTaxa": len(names),
+               "NumHaplotypes": sum(int(r["NumHaplotypes"] or 0) for r in rs)}
+        for locus in ("IGH", "IGL"):
+            n = sum(placed(r, locus) for r in rs)
+            row[f"{locus}_OnChromosome"] = n
+            row[f"{locus}_PctOnChromosome"] = round(100 * n / len(rs), 1)
+        rows.append(row)
+
+    all_names = {norm_latin(r["LatinName"]) for r in rows_in}
+    n_tree = len({norm_latin(r["LatinName"]) for r in rows_in
+                  if r["Group"] == "VGP"})
+    print(f"source_summary: {len(rows_in)} rows, {len(all_names)} distinct taxa, "
+          f"{len(rows)} groups, from {os.path.basename(SPECIES_SET)}")
+    print(f"  tree-based analyses use the VGP group only: {n_tree} taxa")
+    for locus in ("IGH", "IGL"):
+        n = sum(placed(r, locus) for r in rows_in)
+        print(f"  {locus} on a named chromosome: {n}/{len(rows_in)} "
+              f"({100 * n / len(rows_in):.1f}%)")
+    write_table(rows, SOURCE_SUMMARY_COLS, "source_summary")
 
 
 def build_d_gene_table(sources, latin, indexed):
@@ -282,17 +464,70 @@ def build_d_gene_table(sources, latin, indexed):
     write_table(rows, D_GENE_COLS, "d_gene_table")
 
 
-def load_indexed_haplotypes():
+def dataset_species():
+    """The species directories every table is built on, or None for all of them.
+
+    One dataset for every table, defined by species_annotation_summary.tsv and
+    the de-mirrored analysis filters:
+
+      * Group VGP      -- only taxa that survive the de-mirrored NumV > 2 cut
+                          AND are a tip of the tree. That is the 121, down from
+                          123, since de-mirroring dropped Melopsittacus
+                          undulatus and Lathamus discolor below the cut.
+      * everything else -- CCGP and both pangenome projects in full. These are
+                          not tree-based, and most of them are not in the VGP
+                          table at all, so the VGP filters do not apply to them.
+
+    147 distinct taxa over 149 species directories (Melospiza melodia and
+    Aquila chrysaetos each have a VGP and a CCGP assembly, in separate
+    directories). Species annotated but outside this set -- the Darwin's
+    finches, IMGT_Chicken and 18 others -- are left out of every table rather
+    than some of them.
+
+    The species file keys on LatinName and the pipeline keys on directory, so
+    the join runs through the representative haplotype each row names.
+    """
+    if ALL_SPECIES:
+        return None
+    vgp, tips = analysis_species()
+    hap_to_dir = {}
+    with open(path("summary_features.csv")) as f:
+        for row in csv.DictReader(f):
+            hap_to_dir[row["Haplotype"]] = (row["Order"], row["Species"])
+
+    keep, dropped = set(), []
+    with open(SPECIES_SET) as f:
+        for row in csv.DictReader(f, delimiter="\t"):
+            name = norm_latin(row["LatinName"])
+            if row["Group"] == "VGP" and not (name in vgp and name in tips):
+                dropped.append(row["LatinName"])
+                continue
+            for locus in ("IGH", "IGL"):
+                d = hap_to_dir.get(row[f"{locus}_Haplotype"].strip())
+                if d:
+                    keep.add(d)
+    if dropped:
+        print(f"dataset: {len(dropped)} VGP taxa below the de-mirrored NumV cut "
+              f"or off the tree, dropped: {', '.join(sorted(dropped))}")
+    return keep
+
+
+def load_indexed_haplotypes(dataset):
     """(Order, Species, Haplotype) present in summary_features.csv.
 
     gene_list.csv and bird_d_genes.csv come from the upstream pipeline and cover
     every haplotype ever annotated, including ones deliberately kept out of the
     cross-species analysis (config/excluded_haplotypes.csv). Without this filter
     main_table.csv honours the exclusions while v_gene_table.csv does not, so the
-    two disagree about which assemblies exist."""
+    two disagree about which assemblies exist.
+
+    `dataset` narrows it further to the species set above; None keeps every
+    haplotype in the index."""
     haps = set()
     with open(path("summary_features.csv")) as f:
         for row in csv.DictReader(f):
+            if dataset is not None and (row["Order"], row["Species"]) not in dataset:
+                continue
             haps.add((row["Order"], row["Species"], row["Haplotype"]))
     return haps
 
@@ -300,6 +535,7 @@ def load_indexed_haplotypes():
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
 
+    dataset = dataset_species()
     latin = load_latin_names()
     sources = load_sources()
     gene_counts, genes_seen = load_gene_counts()
@@ -312,6 +548,8 @@ def main():
     hap_locus = defaultdict(lambda: {"NumV_sf": 0, "Contigs": []})
     with open(path("summary_features.csv")) as f:
         for row in csv.DictReader(f):
+            if dataset is not None and (row["Order"], row["Species"]) not in dataset:
+                continue
             key = (row["Order"], row["Species"], row["Haplotype"], row["Locus"])
             hap_locus[key]["NumV_sf"] += int(row["NumV"])
             hap_locus[key]["Contigs"].append(row["Contig"])
@@ -432,7 +670,8 @@ def main():
     if missing_latin:
         print(f"NOTE: {len(missing_latin)} species have no LatinName:", ", ".join(missing_latin))
 
-    indexed = load_indexed_haplotypes()
+    indexed = load_indexed_haplotypes(dataset)
+    build_source_summary(dataset)
     build_v_gene_table(sources, latin, indexed)
     build_d_gene_table(sources, latin, indexed)
     write_readme()
@@ -444,6 +683,29 @@ def write_readme():
 Generated by `annotation_tables/build_summary_tables.py` (run after
 `assign_haplotype_source.py`) from the per-haplotype pipeline outputs in the
 parent directory. Do not hand-edit -- regenerate instead.
+
+## The dataset
+
+Every table here is built on ONE species set, so a count taken from one agrees
+with a count taken from another: **147 distinct taxa over 149 species
+directories and 362 haplotypes**. It is `species_annotation_summary.tsv` plus
+the de-mirrored analysis filters -- the VGP group restricted to the 121 taxa
+that pass the de-mirrored `NumV > 2` cut and are a tip of the tree, and CCGP
+and both pangenome projects in full. De-mirroring is what took VGP from 123 to
+121, by pushing *Melopsittacus undulatus* and *Lathamus discolor* below the
+cut; the tree itself is unchanged at 137 tips.
+
+**Tree-based analyses use the VGP group only (121 taxa).** Everything else uses
+all four groups.
+
+22 of the 171 species in `summary_features.csv` fall outside this set --
+including the Darwin's finches and `IMGT_Chicken` -- and are in none of these
+tables. Every `*_published.csv` is
+therefore byte-identical to its plain counterpart: the only unpublished
+assemblies were the Darwin's finches, which this set already excludes. Both are
+still written so nothing downstream breaks.
+
+V gene source for this build: __GENE_SOURCE__
 
 Every table below comes in two files: the plain name (all haplotypes) and a
 `_published` version, which drops any haplotype whose `Source` is an
@@ -484,6 +746,36 @@ several species have many individuals from pangenome projects, so a single
 `species_summary_published.csv`) -- check before including in any
 figure/table meant for public release.
 
+## source_summary.csv
+
+One row per assembly project. `Group` comes from
+`species_annotation_summary.tsv` and is the definition to use: **VGP takes in
+DToL and the other single-reference consortia**, as against CCGP and the two
+pangenome projects.
+
+| Group | tree analyses | taxa | haplotypes | IGH on chr | IGL on chr |
+|---|---|---|---|---|---|
+| VGP | yes | 121 | 252 | 60 (49.6%) | 118 (97.5%) |
+| CCGP | no | 17 | 34 | 0 | 0 |
+| seedeater_pangenome | no | 7 | 32 | 0 | 0 |
+| jay_pangenome | no | 4 | 44 | 0 | 0 |
+| **total (distinct)** | | **147** | **362** | **60 (40.3%)** | **118 (79.2%)** |
+
+149 rows but **147 distinct taxa**: *Melospiza melodia* and *Aquila chrysaetos*
+each have a VGP and a CCGP assembly and appear under both groups, so the taxa
+column does not sum down the page.
+
+`UsedInTreeAnalyses` is yes for VGP and no for the rest. Everything else uses
+all four groups. See "The dataset" above for why, and for what the VGP 121 is.
+
+`IGH_OnChromosome` / `IGL_OnChromosome` count the taxa whose representative
+haplotype has that locus on a named chromosome. Every placement is in the VGP
+group; CCGP and both pangenomes are at zero for both loci, which is a property
+of those assemblies rather than of the loci. IGH placement is a strict subset
+of IGL placement -- no taxon has IGH on a chromosome without IGL. The values
+agree with `ig_chromosome_assignment.tsv`, built independently from the
+assembly FASTA headers, on every haplotype x locus checked.
+
 ## v_gene_table.csv
 
 One row per called V gene from `gene_list.csv`, IGH + IGL only -- TRA/TRB/
@@ -517,6 +809,16 @@ depending on gene type.
   data are intentionally not joined in here -- keep genomic/provenance facts
   separate from ecological covariates used in specific analyses.
 """
+    srcs = [os.path.basename(g) for g in GENE_LISTS]
+    if srcs == ["gene_list.csv"]:
+        note = ("`gene_list.csv`, the raw upstream call list. Note this carries "
+                "nearly every IGH V gene twice, once per strand.")
+    else:
+        note = (", then ".join(f"`{x}`" for x in srcs) +
+                " -- de-mirrored gene lists, one row per V gene position rather "
+                "than one per call. Where several are listed, the first one "
+                "holding a haplotype supplies it and the rest only fill gaps.")
+    readme = readme.replace("__GENE_SOURCE__", note)
     with open(os.path.join(OUT_DIR, "README.md"), "w") as f:
         f.write(readme)
 
