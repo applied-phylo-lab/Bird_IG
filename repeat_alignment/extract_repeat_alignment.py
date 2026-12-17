@@ -1325,7 +1325,7 @@ def main():
                                        index=False)
             pal.to_csv(prefix + 'hairpin_all.tsv', sep='\t', index=False)
             print(f"  hairpin test: whole {row['WholeIdentity']}%, "
-                  f"centre 15 bp {row['MiddleIdentity15bp']}%, "
+                  f"center 15 bp {row['MiddleIdentity15bp']}%, "
                   f"random 15 bp {row['RandomIdentity15bp']}% "
                   f"(against {len(pal):,} diagonal inversions)")
 

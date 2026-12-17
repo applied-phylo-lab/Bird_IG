@@ -101,7 +101,7 @@ label invites the question, so it should be changed.
 **The 15 bp is a scoring window, not a spacer.** `MiddleIdentity15bp` is the
 identity of the central 15 bp of a diagonal inversion's self-alignment, against
 a random 15 bp window of the same alignment. Nothing in the analysis measures
-loop length. The result is the same at 10, 20 and 50 bp — the centre sits 15 to
+loop length. The result is the same at 10, 20 and 50 bp — the center sits 15 to
 20 points below a random window of the same width at every one — so the choice
 of 15 is doing no work.
 
@@ -122,7 +122,7 @@ the dataset, not an unusually long one.
 four panels built from a diagonal inversion, in the black-capped chickadee
 (`bPoeAtr1_alt`, 45,795–56,293 split at its midpoint, spacer 0 bp). Its two
 halves carry seven and six V gene positions, six of them paired in exact mirror
-order from 83.2% to 99.8%, and panel C places its centre identity against all
+order from 83.2% to 99.8%, and panel C places its center identity against all
 15,751 diagonal inversions in the dataset. Side by side with the separated
 repeat, the two figures make the distinction rather than asserting it — and in
 the dot plot the difference is visible directly, since a fold-back's
@@ -200,7 +200,7 @@ the only thing here that is not about this repeat.
 > aligned to it, labelled with percent identity over the columns they share.
 > Six of the seven arm-A positions pair, in mirror order, at 83.2% to 99.8%
 > identity. (**C**) All 15,751 diagonal inversions in IGH across the dataset:
-> identity over the whole inversion, over the 15 bp at the centre of the
+> identity over the whole inversion, over the 15 bp at the center of the
 > alignment — the putative hairpin tip — and over a random 15 bp window
 > elsewhere in the same alignment. The two windows share a fill and the
 > whole inversion is the neutral grey reference. The fills are deliberately

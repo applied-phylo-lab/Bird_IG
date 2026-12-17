@@ -20,7 +20,7 @@ for the repeats you want to show, like `sex_check/` and `read_support/`.
 
 > **As of 2026-12-08 this folder ships ONE figure:** the four-panel fold-back
 > figure for the black-capped chickadee,
-> `figures/manuscript_december/extended_figures/bPoeAtr1_alt_IGH_chickhp_hairpin.{png,svg}`, drawn
+> `figures/manuscript_december/bPoeAtr1_alt_IGH_chickhp_hairpin.{png,svg}`, drawn
 > by the `hairpin` entry in `DRAW`. The tawny owl `zoom` and everything else
 > this script can draw were deleted from `figures/`; the code still draws them
 > and `archive/repeat_alignment_other_figures.md` has the commands, the
@@ -383,7 +383,10 @@ into the repo, prefixed `{Haplotype}_{Locus}_{label}_`:
 | `hairpin_all.tsv` | the whole of `palindromes.tsv`, so the panel can draw the distribution |
 | `candidates.tsv` | every repeat that passed the filters, with `--auto` or `--list` |
 
-Figures land in `figures/manuscript_december/extended_figures/`.
+Figures land in `figures/manuscript_december/extended_figures/` — except the
+fold-back figure, which is a main manuscript figure and goes one level up in
+`figures/manuscript_december/` itself. That is `HAIRPIN_FIG_DIR`; everything
+else uses `FIG_DIR`.
 
 ## Running it
 
@@ -466,9 +469,9 @@ identity of the **central 15 bp of the alignment**, scored against a random
 `inversions/hairpin.py` measures how long a loop is. The axis label on
 `figures/hairpin.svg` says otherwise and is the thing to fix. The result does
 not depend on the width either — `palindromes.tsv` carries 10, 20 and 50 bp as
-well, and the centre sits 15–20 points below a random window at all four:
+well, and the center sits 15–20 points below a random window at all four:
 
-| window | centre | random | difference | centre > random |
+| window | center | random | difference | center > random |
 | --- | --- | --- | --- | --- |
 | 10 bp | 60.0% | 75.0% | −15.0 | 27.2% |
 | 15 bp | 57.1% | 73.3% | −16.2 | 25.3% |
@@ -527,16 +530,14 @@ test**, and the bases.
 
 **Panel C is the whole dataset, not this repeat.** It is
 `plots/manuscript/hairpin_identity.R`'s figure redrawn — same violins, same
-boxplots, same three categories — so a reader moving between the two reads
-them the same way. The colours no longer match: that script keeps its flat
-`#a6cee3` / `#1f78b4` / `#999999`, while `HAIRPIN_COLS` here is a cool
-monochrome chosen to stay off the identity ramp. Bring that script onto
-`HAIRPIN_COLS` if the two should agree. What it shows is all
+boxplots, same three categories, same labels, same fills — so a reader moving
+between the two reads them the same way. That script was brought onto this
+one's wording and palette rather than the other way round: `MiddleIdentity15bp`
+is the identity of the center 15 bp, so both now label it "center 15 bp" and
+not "Hairpin Spacer 15bp", and its `HP_COLS` is this `HAIRPIN_COLS`. **If one
+changes, change the other.** What panel C shows is all
 15,751 diagonal inversions found in **IGH across every bird in the dataset**:
-330 haplotypes, 158 species, 16 orders. `hairpin.py` runs on IGH only. The one
-change from the manuscript version is the axis label: `MiddleIdentity15bp` is
-the identity of the centre 15 bp, so it is labelled "centre 15 bp" and not
-"Hairpin Spacer 15bp".
+330 haplotypes, 158 species, 16 orders. `hairpin.py` runs on IGH only.
 
 The example's *own* fold-back numbers are in `hairpin.tsv` and belong in the
 legend rather than on the panel — marking them on the violins only invites the
@@ -552,7 +553,7 @@ question of what the mark is.
 | paired | 6 of 7, mirror order A1/B6 … A7/B1 | 5 of 6 |
 | pair identities | 99.8, 99.7, 98.9, 97.9, 85.2, 83.2% | 99.7, 97.7, 88.9, 86.7, 84.9% |
 | whole inversion (LASTZ) | 92.0% | 85.1% |
-| centre 15 bp | 50.0% | 78.6% |
+| center 15 bp | 50.0% | 78.6% |
 | random 15 bp | 100.0% | 100.0% |
 
 **The chickadee is the better figure**; the house finch (`--label hfhp`,
@@ -861,7 +862,7 @@ unchanged.
 ### Panel C's colours
 
 `HAIRPIN_COLS` is a cool monochrome: light slate `#A7BCCF` for the random
-window, the same blue deeper at `#6E8CA6` for the centre, and `#E2E2E2` for the
+window, the same blue deeper at `#6E8CA6` for the center, and `#E2E2E2` for the
 whole inversion as the neutral reference.
 
 **These are category colours, not values**, and the point of this palette is
@@ -883,9 +884,10 @@ value is. (`pastel()`, which blended a ramp colour toward white to match what a
 ribbon ends up looking like, existed only for version 2 and is gone;
 `RIBBON_ALPHA` stays, because the ribbon geom still uses it.)
 
-`plots/manuscript/hairpin_identity.R` still draws the same three categories in
-the flat `#a6cee3` / `#1f78b4` / `#999999` palette, so the two figures do not
-match. Bring that script onto `HAIRPIN_COLS` if they should.
+`plots/manuscript/hairpin_identity.R` draws the same three categories as its
+own standalone figure and is on the same palette, as `HP_COLS`. The two are
+kept in step by hand — there is no shared constant across the two folders — so
+a change here needs the same change there.
 
 ### Saying that arm B is reverse complemented
 

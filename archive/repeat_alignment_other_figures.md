@@ -2,7 +2,7 @@
 
 **Shelved 2026-12-08.** The reviewer response now shows **one** figure from
 `repeat_alignment/`: the four-panel fold-back figure for the black-capped
-chickadee, `figures/manuscript_december/extended_figures/bPoeAtr1_alt_IGH_chickhp_hairpin.{png,svg}`.
+chickadee, `figures/manuscript_december/bPoeAtr1_alt_IGH_chickhp_hairpin.{png,svg}`.
 Everything else that script used to write was deleted from `figures/`.
 
 Nothing was lost. The code is unchanged — `DRAW` at the top of
@@ -89,7 +89,9 @@ to look as it did:
 | panel B identity labels | horizontal, alternating above and below the midline | now vertical inside each ribbon, all at one height |
 | `ZOOM_LAYOUT` | `"stacked"` | A square at the left, B over C at the right |
 | `ZOOM_WIDTH_IN` / `ZOOM_HEIGHT_IN` | 14.72 × 7.4 in | `ZOOM_PNG_PX` 1472 |
-| `HAIRPIN_COLS` (panel C) | `#a6cee3` / `#1f78b4` / `#999999`, matching `plots/manuscript/hairpin_identity.R` | briefly the two ends of panel B's ribbon scale; now `#A7BCCF` / `#6E8CA6` / `#E2E2E2`, deliberately off the identity ramp |
+| `HAIRPIN_COLS` (panel C) | `#a6cee3` / `#1f78b4` / `#999999`, matching `plots/manuscript/hairpin_identity.R` | briefly the two ends of panel B's ribbon scale; now `#A7BCCF` / `#6E8CA6` / `#E2E2E2`, deliberately off the identity ramp — and `hairpin_identity.R` was moved onto the same three |
+| panel C label | `MiddleIdentity15bp` as "Hairpin Spacer 15bp" | "center 15 bp", in both this figure and `hairpin_identity.R` |
+| output folder | `FIG_DIR` for every panel type | the fold-back figure goes to `HAIRPIN_FIG_DIR`, `figures/manuscript_december/` itself |
 | dot plot colour bar | vertical, to the right of the plot, title above | now vertical on the LEFT with the title rotated up the bar |
 | panel B proportions | `yA` 1.0, `hh` 0.085, `gh` 0.17, `lab_off` 0.45 | arms further apart and everything drawn larger: `yA` 1.15, `hh` 0.10, `gh` 0.20, `lab_off` 0.38, with the text sizes raised to match |
 | `HAIRPIN_ZOOM_BP` | 150 (untrimmed) | 125, with `HAIRPIN_ZOOM_TEXT` 1.22 on panel D's letters |

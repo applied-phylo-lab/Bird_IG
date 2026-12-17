@@ -1,8 +1,14 @@
-# Hairpin figure -- sequence identity at the centre of diagonal inversions
+# Hairpin figure -- sequence identity at the center of diagonal inversions
 # compared with the whole alignment and a random window of the same size.
 #
 # Figures are exported by hand for the manuscript -- the save_fig calls are for
 # unattended reproduction, not final artwork.
+#
+# Labels and fills are deliberately the same as panel C of the fold-back figure
+# (repeat_alignment/plot_repeat_alignment.R), which redraws the 15 bp version of
+# this comparison beside one worked example. The two go to the same reader, so
+# "center 15 bp" has to mean the same thing and look the same in both. If one
+# changes, change the other: HAIRPIN_COLS there is this HP_COLS.
 
 library(data.table)
 library(dplyr)
@@ -14,70 +20,76 @@ source(file.path("/home/kav67/Bird_IG", "plots", "_dataset.R"))
 # Output of hairpin.py
 palindromes <- fread(file.path(INPUT_DIR, "palindromes.tsv"))
 
+# A cool monochrome, deliberately OFF the viridis identity ramp the dot plots
+# and the arm schematics use: the y axis is where a reader takes the percent
+# identity from, and a fill that sat on that ramp invited being read as a
+# value. Was the flat #a6cee3 / #1f78b4 / #999999 palette.
+HP_COLS <- c(random = "#A7BCCF",   # a random window: light slate
+             center = "#6E8CA6",   # the putative hairpin tip: the same, deeper
+             whole  = "#E2E2E2")   # the whole inversion: the neutral reference
 
-df_long <- palindromes %>%
-  pivot_longer(
-    cols = c(WholeIdentity, MiddleIdentity50bp, MiddleIdentity20bp,RandomIdentity50bp,MiddleIdentity10bp,RandomIdentity10bp,RandomIdentity20bp),
-    names_to = "Region",
-    values_to = "Identity"
-  )%>%
-  mutate(
-    Region = factor(
-      Region,
-      levels = c("RandomIdentity10bp","MiddleIdentity10bp","RandomIdentity20bp","MiddleIdentity20bp","RandomIdentity50bp","MiddleIdentity50bp", "WholeIdentity")
-    )
-  )
+# One label per column of palindromes.tsv, in the wording the fold-back figure
+# uses: two lines, lower case, the window width spelled out.
+win_label <- function(kind, bp)
+  ifelse(kind == "whole", "whole\ninversion",
+         sprintf("%s\n%d bp", kind, bp))
 
+#' Long-format identities for the window widths asked for, in plotting order.
+#'
+#' Each width contributes its random window then its center window; the whole
+#' inversion is the single reference and goes last. `kind` is what the fill
+#' reads -- random, center or whole -- so colour says which comparison a
+#' violin is and never which width.
+hairpin_long <- function(df, widths) {
+  cols <- c(sprintf("RandomIdentity%dbp", widths),
+            sprintf("MiddleIdentity%dbp", widths), "WholeIdentity")
+  kinds <- c(rep("random", length(widths)), rep("center", length(widths)),
+             "whole")
+  bps <- c(widths, widths, NA_integer_)
+  # the order the violins stand in: random then center for each width, with
+  # the whole inversion at the right
+  ord <- c(as.vector(rbind(seq_along(widths),
+                           seq_along(widths) + length(widths))),
+           length(cols))
 
+  out <- rbindlist(lapply(seq_along(cols), function(i)
+    data.table(region = win_label(kinds[i], bps[i]),
+               kind   = kinds[i],
+               identity = suppressWarnings(as.numeric(df[[cols[i]]])))))
+  out <- out[!is.na(identity)]
+  out[, region := factor(region, levels = win_label(kinds[ord], bps[ord]))]
+  out[, kind := factor(kind, levels = c("random", "center", "whole"))]
+  out[]
+}
 
-p_hairpin_all <- ggplot(df_long, aes(x = Region, y = Identity, fill = Region)) +
-  geom_violin(trim = FALSE, alpha = 0.6) +
-  geom_boxplot(width = 0.2, color = "black", alpha = 0.7) +
-  theme_bw() +
-  scale_fill_manual(
-    values = c(
-      "RandomIdentity10bp" = "#a6cee3",
-      "MiddleIdentity10bp" = "#1f78b4",
-      "RandomIdentity20bp" = "#b2df8a",
-      "MiddleIdentity20bp" = "#33a02c",
-      "RandomIdentity50bp" = "#fb9a99",
-      "MiddleIdentity50bp" = "#e31a1c",
-      "WholeIdentity"      = "#999999"
-    )
-  ) +
-  labs(title = "Distribution of Identity Across Regions")
+#' The violins, drawn exactly as panel C of the fold-back figure draws them.
+#'
+#' Full-opacity fills (they are already set at the lightness the rest of the
+#' figure uses), a thin grey violin outline, a narrow boxplot inside, and an
+#' axis in percent with no label above it -- the figure legend says what the
+#' comparison is.
+hairpin_violins <- function(d, base_size = 14) {
+  ggplot(d, aes(x = region, y = identity, fill = kind)) +
+    geom_violin(trim = FALSE, alpha = 1, colour = "grey45", linewidth = 0.3) +
+    geom_boxplot(width = 0.2, colour = "grey20", alpha = 0.7,
+                 outlier.shape = NA, linewidth = 0.3) +
+    scale_fill_manual(values = HP_COLS, guide = "none") +
+    scale_y_continuous(breaks = seq(0, 100, 20),
+                       labels = function(v) paste0(v, "%"),
+                       expand = expansion(mult = c(0.04, 0.06))) +
+    labs(x = NULL, y = NULL) +
+    theme_classic(base_size = base_size) +
+    theme(axis.text = element_text(colour = "grey25"),
+          axis.title = element_blank())
+}
 
-df_long <- palindromes %>%
-  pivot_longer(
-    cols = c(WholeIdentity, MiddleIdentity15bp, RandomIdentity15bp),
-    names_to = "Region",
-    values_to = "Identity"
-  )%>%
-  mutate(
-    Region = factor(
-      Region,
-      levels = c("RandomIdentity15bp","MiddleIdentity15bp", "WholeIdentity")
-    )
-  )
-df_long <- df_long %>%
-  mutate(Region = recode(Region, 
-                         'RandomIdentity15bp' = 'Random 15bp', 
-                         'MiddleIdentity15bp' = 'Hairpin Spacer 15bp', 
-                         'WholeIdentity' = 'Whole Inversion'))
+# Every window width hairpin.py scores, to show the result does not depend on
+# the assumed loop length.
+p_hairpin_all <- hairpin_violins(hairpin_long(palindromes, c(10, 20, 50)))
 
-
-p_hairpin <- ggplot(df_long, aes(x = Region, y = Identity, fill = Region)) +
-  geom_violin(trim = FALSE, alpha = 0.6) +
-  geom_boxplot(width = 0.2, color = "black", alpha = 0.7) +
-  theme_classic(base_size = 14) +
-  scale_fill_manual(
-    values = c(
-      "Random 15bp" = "#a6cee3",
-      "Hairpin Spacer 15bp" = "#1f78b4",
-      "Whole Inversion"      = "#999999"
-    )
-  ) +
-  labs(title = "Distribution of Identity in across regions in Inversions")
+# The manuscript version: the 15 bp window alone, which is the one panel C of
+# the fold-back figure redraws.
+p_hairpin <- hairpin_violins(hairpin_long(palindromes, 15))
 
 p_hairpin_all
 p_hairpin

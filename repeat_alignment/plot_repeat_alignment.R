@@ -126,11 +126,18 @@ SUB_WRAP <- if (identical(ZOOM_LAYOUT, "stacked"))
   c(dot = 62, vgene = 52, zoom = 118, hairpin = 40) else
   c(dot = 74, vgene = 86, zoom = 86, hairpin = 46)
 
-# These are extended figures of the December manuscript, so they go straight
-# there rather than into a working folder of their own -- the same routing
+# These go straight into the December manuscript's figure tree rather than a
+# working folder of their own -- the same routing
 # tree_analyses/plot_population_v_tree.R uses.
+#
+# Two destinations, because the panel types are not all the same kind of
+# figure. `map`, `zoom`, `arms` and `vpairs` are working and supplementary
+# views and belong in extended_figures/; the fold-back figure is a main
+# manuscript figure and goes in the manuscript folder itself.
 FIG_DIR <- file.path(REPO_DIR, "figures", "manuscript_december", "extended_figures")
+HAIRPIN_FIG_DIR <- file.path(REPO_DIR, "figures", "manuscript_december")
 dir.create(FIG_DIR, showWarnings = FALSE, recursive = TRUE)
+dir.create(HAIRPIN_FIG_DIR, showWarnings = FALSE, recursive = TRUE)
 
 # The dot plot uses the same scale as the PatchWorkPlot figures in the
 # manuscript -- viridis reversed over 75-100%, so 75% is yellow and 100% is
@@ -171,7 +178,7 @@ RIBBON_ALPHA <- 0.42
 # could be mistaken for a percentage, while still sitting with the greys and
 # the pastels the rest of the figure is drawn in.
 HAIRPIN_COLS <- c("#A7BCCF",             # random window: light slate
-                  "#6E8CA6",             # the centre: the same blue, deeper
+                  "#6E8CA6",             # the center: the same blue, deeper
                   "#E2E2E2")             # whole inversion: light grey
 GENE_PLUS <- "grey25"
 GENE_MINUS <- "grey60"
@@ -1001,11 +1008,11 @@ plot_arm_schematic <- function(prefix, title, short = FALSE) {
 
 # ------------------------------------------- panel: the fold-back test --------
 
-#' Where this repeat's centre sits in the distribution of every diagonal one.
+#' Where this repeat's center sits in the distribution of every diagonal one.
 #'
 #' hairpin.py scores the middle of a diagonal inversion -- the putative hairpin
 #' tip -- against a random window of the same width. On its own that number
-#' says nothing; what matters is whether this repeat's centre is unusual, so
+#' says nothing; what matters is whether this repeat's center is unusual, so
 #' the panel draws the whole distribution and marks this one on it.
 plot_hairpin <- function(prefix, title) {
   all <- read_tbl(prefix, "hairpin_all")
@@ -1016,7 +1023,7 @@ plot_hairpin <- function(prefix, title) {
   cols <- c(paste0("RandomIdentity", w), paste0("MiddleIdentity", w),
             "WholeIdentity")
   lab  <- c(sprintf("random\n%d bp", HAIRPIN_WINDOW),
-            sprintf("centre\n%d bp", HAIRPIN_WINDOW), "whole\ninversion")
+            sprintf("center\n%d bp", HAIRPIN_WINDOW), "whole\ninversion")
 
   long <- rbindlist(lapply(seq_along(cols), function(i)
     data.table(what = lab[i],
@@ -1038,7 +1045,7 @@ plot_hairpin <- function(prefix, title) {
                        expand = expansion(mult = c(0.04, 0.06))) +
     labs(title = panel_title("Identity across regions"),
          subtitle = panel_sub(sprintf(
-           "All %s diagonal inversions in the IGH dataset. The centre of the alignment is the putative hairpin tip; the random window is the same width elsewhere in the same alignment. The two windows are drawn in the well-matched and poorly-matched ribbon colours of panel B; the whole inversion is the neutral reference.",
+           "All %s diagonal inversions in the IGH dataset. The center of the alignment is the putative hairpin tip; the random window is the same width elsewhere in the same alignment. The two windows share a fill, deliberately off the identity scale of panels A and B; the whole inversion is the neutral reference.",
            format(nrow(all), big.mark = ",")), "hairpin"),
          x = NULL, y = NULL) +
     theme_classic(base_size = 9) +
@@ -1248,7 +1255,7 @@ for (i in seq_len(nrow(SAMPLES))) {
   if ("hairpin" %in% DRAW) {
     p <- plot_hairpin_figure(prefix, title)
     if (!is.null(p)) {
-      save_pair(file.path(FIG_DIR, sprintf("%s_hairpin", key)), p,
+      save_pair(file.path(HAIRPIN_FIG_DIR, sprintf("%s_hairpin", key)), p,
                 width = ZOOM_WIDTH_IN, height = HAIRPIN_H_IN,
                 png_dpi = ZOOM_PNG_PX / ZOOM_WIDTH_IN)
       cat("  ", key, "_hairpin\n", sep = "")
@@ -1261,3 +1268,5 @@ for (i in seq_len(nrow(SAMPLES))) {
 }
 
 cat("figures written to", FIG_DIR, "\n")
+if ("hairpin" %in% DRAW)
+  cat("  ... except the fold-back figure:", HAIRPIN_FIG_DIR, "\n")
