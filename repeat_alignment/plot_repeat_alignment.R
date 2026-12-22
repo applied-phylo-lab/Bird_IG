@@ -1145,10 +1145,18 @@ plot_hairpin_figure <- function(prefix, title) {
                     rep("DDDDDDDDDDDDDDDDDDDD", 3)), collapse = "\n"),
     stop("unknown HAIRPIN_LAYOUT: ", HAIRPIN_LAYOUT))
 
+  # The tags are the one thing in this figure set in Roboto rather than the
+  # device default, and the one thing not bold -- matching Figure 1's
+  # contig/strand composite, which the same reader sees. `family` is resolved
+  # by fontconfig at render time (save_pair draws the SVG through cairo, which
+  # writes the glyphs as outlines), so Roboto has to be installed on the
+  # machine doing the rendering: `fc-list | grep -i roboto`. Without it cairo
+  # falls back silently rather than erroring. The zoom figure's tags, below,
+  # are deliberately left as they were.
   wrap_plots(A = dp, B = vg, C = hp, D = zw, design = design) +
     plot_annotation(tag_levels = "A") &
-    theme(plot.tag = element_text(size = 10 * FIG_SCALE * HAIRPIN_TEXT,
-                                  face = "bold"))
+    theme(plot.tag = element_text(size = 13 * FIG_SCALE * HAIRPIN_TEXT,
+                                  family = "Roboto", face = "plain"))
 }
 
 plot_zoom <- function(prefix, title) {

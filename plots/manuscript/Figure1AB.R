@@ -219,7 +219,10 @@ mind_dir_p<-ggplot(plot_data, aes(x = MinDir, fill = Locus)) +
   scale_fill_manual(values = c("IGH_MinDir" = "#87b4dc",
                                "IGL_MinDir" = "#638E6E"),
                     labels = c("IGH", "IGL")) +
-  labs(x = "Fraction of genes located on the same strand", y = "Count", fill = "Locus") +
+  # Same quantity as Figure 1B's x axis (MinDir), so it is labelled the same
+  # way. "Fraction of genes located on the same strand" was the odd one out.
+  labs(x = "Fractions of V genes sharing the same orientation", y = "Count",
+       fill = "Locus") +
   theme_classic()+
   theme(axis.title = element_text(size = 14),
                        axis.text = element_text(size = 10),
@@ -300,15 +303,38 @@ figure_contig
 # IGL_histograms.svg and IGH_IGL_contig_strand.svg had no counterpart in v1/v2.
 # Both objects are built above; these are the same composites, at the same
 # 1103 x 354 pt canvas as the hand-exported versions.
-# Panel tags: the IGL composite carries A/B, Figure 1AB does not -- Figure 1's
-# tags are set in the manuscript layout, so adding them here would double them.
-tag_panels <- function(p) {
+# Panel tags: the IGL and contig/strand composites carry A/B, Figure 1AB does
+# not -- Figure 1's tags are set in the manuscript layout, so adding them here
+# would double them.
+# The defaults are what the IGL composites have always used; only the
+# contig/strand figure passes anything else, so nothing already approved moves.
+#
+# `family` needs the font installed on the machine doing the rendering --
+# save_fig() draws SVGs through cairo, which resolves the family through
+# fontconfig and writes the glyphs as outlines. Roboto is not part of a base
+# install: `fc-list | grep -i roboto` should find it, and without it cairo
+# falls back silently rather than erroring.
+tag_panels <- function(p, size = 16, family = NULL, face = "bold") {
   p + plot_annotation(tag_levels = "A") &
-    theme(plot.tag = element_text(size = 16, face = "bold"))
+    theme(plot.tag = element_text(size = size, family = family, face = face))
 }
 
 figure_igl_hist          <- tag_panels(IGL_length + IGL_strand)
-figure_igh_igl_contig_sd <- contig_length_p + mind_dir_p
+
+# Both panels here are coloured by locus and say the same thing with it, so the
+# key is drawn once, above panel A, rather than twice or not at all. The title
+# would only repeat what "IGH" and "IGL" already say. Patchwork aligns the
+# panels, so B keeps the height A gives up to the legend.
+legend_over_a <- theme(legend.position  = "top",
+                       legend.direction = "horizontal",
+                       legend.title     = element_blank(),
+                       legend.text      = element_text(size = 15),
+                       legend.margin    = margin(0, 0, 3, 0),
+                       legend.key.size  = unit(20, "pt"))
+
+figure_igh_igl_contig_sd <- tag_panels(
+  (contig_length_p + legend_over_a) + mind_dir_p,
+  size = 20, family = "Roboto", face = "plain")
 
 # ---- IGL in its own colour ---------------------------------------------------
 # Rebuilt rather than patched. Adding a scale to a finished plot only triggers

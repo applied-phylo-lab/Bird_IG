@@ -47,6 +47,38 @@ GROUP_COLORS <- list(
   IGH = c("Multiple productive RSS" = "lightgrey", "Single productive RSS" = "#87b4dc"),
   IGL = c("Multiple productive RSS" = "lightgrey", "Single productive RSS" = "#638E6E")
 )
+RSS_SINGLE_IGH <- GROUP_COLORS$IGH[["Single productive RSS"]]
+RSS_SINGLE_IGL <- GROUP_COLORS$IGL[["Single productive RSS"]]
+# The histograms are drawn at this alpha with the same colour at full strength
+# as the outline. The key reads the same constant, so a swatch is the colour a
+# bar actually comes out as rather than the colour it started from.
+RSS_ALPHA <- 0.5
+
+# One key for two panels that colour the same category differently.
+#
+# "Single productive RSS" is blue in the IGH panel and green in the IGL panel,
+# while "Multiple productive RSS" is grey in both. A key with a blue square and
+# a green square would read as two categories; a key with only one of them
+# would be wrong for the other panel. So the single-RSS swatch is ONE square
+# cut corner to corner -- green above the diagonal, blue below -- and the grey
+# swatch stays a plain square, because the split means "this is both panels",
+# not "this is two groups".
+#
+# The glyph decides from the fill it is handed rather than from the level name,
+# which is all a key draw function is given.
+draw_key_rss <- function(data, params, size) {
+  # washed-out fill, full-strength outline -- exactly what the bars are
+  # the outline is what carries the colour at a key this small, so it is drawn
+  # heavier than the bars' own -- a hairline of lightgrey on white is nothing
+  swatch <- function(col) grid::gpar(
+    fill = grDevices::adjustcolor(col, alpha.f = RSS_ALPHA), col = col, lwd = 2.2)
+  fill <- as.character(data$fill)[1]
+  if (is.na(fill) || tolower(fill) %in% c("lightgrey", "lightgray", "grey", "gray"))
+    return(grid::rectGrob(gp = swatch(fill)))
+  grid::grobTree(
+    grid::polygonGrob(c(0, 0, 1), c(0, 1, 1), gp = swatch(RSS_SINGLE_IGL)),
+    grid::polygonGrob(c(0, 1, 1), c(0, 0, 1), gp = swatch(RSS_SINGLE_IGH)))
+}
 
 # ── Load V gene data (same source as rss_correlation.R) ───────────────────────
 df <- read.csv(gene_list_path, stringsAsFactors = FALSE, check.names = FALSE) %>%
@@ -263,7 +295,8 @@ df_igl <- df %>%
   ungroup()
 
 # ── Plot helper ───────────────────────────────────────────────────────────────
-make_oriented_plot <- function(data, locus, x_label = TRUE, stat = "density", y_limits = NULL) {
+make_oriented_plot <- function(data, locus, x_label = TRUE, stat = "density",
+                               y_limits = NULL, key_glyph = "polygon") {
   pos_data <- data %>%
     filter(has_rss, productive) %>%
     mutate(group = if_else(n_prod_rss > 1,
@@ -287,10 +320,12 @@ make_oriented_plot <- function(data, locus, x_label = TRUE, stat = "density", y_
 
   hist_layer <- if (stat == "count") {
     geom_histogram(aes(y = after_stat(count)),
-                   binwidth = 0.05, alpha = 0.5, position = "identity")
+                   binwidth = 0.05, alpha = RSS_ALPHA, position = "identity",
+                   key_glyph = key_glyph)
   } else {
     geom_histogram(aes(y = after_stat(density)),
-                   binwidth = 0.05, alpha = 0.5, position = "identity")
+                   binwidth = 0.05, alpha = RSS_ALPHA, position = "identity",
+                   key_glyph = key_glyph)
   }
 
   ggplot(pos_data, aes(x = oriented_pos, fill = group, color = group)) +
@@ -299,7 +334,10 @@ make_oriented_plot <- function(data, locus, x_label = TRUE, stat = "density", y_
       breaks = seq(0, 1, 0.2),
       labels = function(x) paste0(round(x * 100), "%")
     ) +
-    scale_y_continuous(expand = expansion(mult = c(0, 0.05)), limits = y_limits) +
+    # The haplotype counts are annotated at y = Inf, so the panel needs a band
+    # of its own at the top for them -- at 0.05 they were printed over the
+    # bars. The bars keep their heights; only the axis runs further.
+    scale_y_continuous(expand = expansion(mult = c(0, 0.24)), limits = y_limits) +
     scale_fill_manual(values  = GROUP_COLORS[[locus]], name = NULL) +
     scale_color_manual(values = GROUP_COLORS[[locus]], name = NULL) +
     annotate(
@@ -324,7 +362,8 @@ make_oriented_plot <- function(data, locus, x_label = TRUE, stat = "density", y_
     )
 }
 
-p_igh_oriented <- make_oriented_plot(df_igh, "IGH", x_label = FALSE)
+p_igh_oriented <- make_oriented_plot(df_igh, "IGH", x_label = FALSE,
+                                    key_glyph = draw_key_rss)
 p_igl_oriented <- make_oriented_plot(df_igl, "IGL", x_label = TRUE)
 
 # p_combined_simple is built by plots/manuscript/rss_correlation.R, not here. These two
@@ -525,10 +564,74 @@ print(p_igh_strand)
 # Right: oriented relative position of RSS-bearing V genes, IGH above IGL --
 #        "oriented" meaning 100% points toward the J genes, which is why this axis
 #        differs from the plain relative position used elsewhere.
+#
+# Two panels, not three. The stacked IGH and IGL densities are one statement --
+# the same quantity in the two loci -- so they carry a single tag B, which
+# means wrapping them: patchwork tags every plot inside a plain nested
+# patchwork (A, B, C), while wrap_elements() makes the pair one element and so
+# one tag.
+#
+# Each key sits over the panel it belongs to. A is coloured by LOCUS and B by
+# how many productive RSS a haplotype has; one legend off to the side would
+# invite reading either meaning into the other panel.
+# A key that floats in the plot's TOP MARGIN rather than taking a row of its
+# own above the panel.
+#
+# This matters for more than the legend. A "top" legend is a real row, and
+# patchwork aligns panel regions across the figure: panel A's legend row pushed
+# A's panel down, so patchwork padded the IGH cell to match -- and that padding
+# landed between the "IGH" title and its plot, leaving it floating a legend's
+# height above its own panel while "IGL" sat right on top of its. Positioned
+# inside at y > 1 a legend reserves nothing (checked: the gtable heights are
+# identical to legend.position = "none"), so both titles keep their usual place
+# and the only padding patchwork has to insert is above panel A, which has no
+# title for it to push away from anything.
+key_in_margin <- function(y = 1.08, x = 0.5)
+  theme(legend.position        = "inside",
+        legend.position.inside = c(x, y),
+        legend.direction       = "horizontal",
+        legend.title           = element_blank(),
+        legend.text            = element_text(size = 13),
+        legend.key.size        = unit(18, "pt"),
+        legend.background      = element_blank(),
+        legend.margin          = margin(0, 0, 0, 0),
+        plot.margin            = margin(t = 30, r = 6, b = 6, l = 6))
+
 if (exists("p_combined_simple")) {
-  figure_rss_oriented <- p_combined_simple + (p_igh_oriented / p_igl_oriented)
+  panel_a <- p_combined_simple + key_in_margin(y = 1.06) +
+    guides(color = guide_legend(override.aes = list(size = 4, alpha = 1))) +
+    labs(tag = "A")
+
+  # The tags are set BY HAND rather than with plot_annotation(tag_levels = "A"),
+  # which numbers every plot in the figure and so gives the two densities B and
+  # C. wrap_elements() makes the pair one element and so one tag, but it also
+  # opts them OUT of patchwork's alignment, which is what left the stack short
+  # of panel A at both ends. Nested plainly, patchwork aligns the panel regions
+  # across the nesting: IGH's panel starts level with A's and IGL's ends level
+  # with it, which is the layout the figure had before any of this.
+  #
+  # Only IGH's guide is drawn. The two panels use the same level names with
+  # different fills, so leaving IGL's in place would give two legends patchwork
+  # has no reason to merge.
+  #
+  # The cost of nesting plainly is that B's tag and key live on the IGH plot
+  # and come out of ITS cell, so the upper panel needs a taller share to end up
+  # the same size as the lower one. That is what `heights` is for; it is a
+  # fudge factor and wants re-checking if either the tag or the key changes
+  # size.
+  panel_b <- (p_igh_oriented + key_in_margin(y = 1.11, x = 0.58) +
+                labs(tag = "B")) /
+    (p_igl_oriented + guides(fill = "none", color = "none")) +
+    plot_layout(heights = c(1.01, 1))
+
+  figure_rss_oriented <- (panel_a + panel_b) &
+    theme(plot.tag = element_text(size = 20, family = "Roboto", face = "plain"))
   figure_rss_oriented
-  save_fig("IGH_IGL_RSS_pos_oriented.svg", figure_rss_oriented)
+  # Taller than the 472 px standard canvas, by about what the two new rows
+  # take: a tag row and a legend row sit above the panels in both columns, and
+  # on a fixed canvas they come straight out of the panels' own height. The
+  # extra keeps every panel the size it was before the tags and keys went on.
+  save_fig("IGH_IGL_RSS_pos_oriented.svg", figure_rss_oriented, height = 540)
 } else {
   message("[rss] cannot build the manuscript figure: p_combined_simple missing ",
           "(source plots/manuscript/rss_correlation.R first)")
